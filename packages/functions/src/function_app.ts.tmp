@@ -1,0 +1,317 @@
+import {
+  AudienceType,
+  UserDataFunctions,
+  type RayfinContext,
+} from '@microsoft/fabric-user-data-functions';
+
+const udf = new UserDataFunctions();
+
+const FOUNDRY_PROJECT_ENDPOINT =
+  'https://adminpaul-1537-resource.services.ai.azure.com/api/projects/adminpaul-2661';
+const AGENT_NAME = 'ethos-passenger-airport-researcher';
+// Version 6: Kimi-K3.1-Pro with web search, terminal-register instructions.
+// Pinned so an unreviewed portal edit cannot change what the app runs.
+const AGENT_VERSION = '6';
+const START_TIMEOUT_MS = 30_000;
+const POLL_TIMEOUT_MS = 20_000;
+const MAX_REPORT_CHARS = 60_000;
+const MAX_CONTINUATIONS = 2;
+const MAX_SKIP_CODES = 400;
+const RUN_ID_PATTERN = /^resp_[A-Za-z0-9]{10,120}$/;
+const AREA_PATTERN = /^[\p{L}\p{N} .,'()&/-]{2,120}$/u;
+const REGION_LABELS = {
+  europe: 'Europe',
+  'united-states': 'United States',
+  worldwide: 'worldwide; major airports with large passenger volumes only',
+} as const;
+const FORCE_ANSWER_PROMPT =
+  'Stop searching. Reply with ONLY the final minified JSON object now, using only sources already returned by your searches above. Keep reasoning brief. Record gaps in limitations.';
+
+type FoundryContext = RayfinContext<Record<string, never>, AudienceType.AzureAI>;
+
+type ResearchFailure = {
+  ok: false;
+  code:
+    | 'INVALID_INPUT'
+    | 'AUTHENTICATION_FAILED'
+    | 'PROVIDER_REJECTED'
+    | 'PROVIDER_TIMEOUT'
+    | 'RATE_LIMITED'
+    | 'NOT_FOUND'
+    | 'RUN_FAILED'
+    | 'NO_REPORT';
+  message: string;
+};
+
+type StartResearchResult = { ok: true; responseId: string } | ResearchFailure;
+
+type AdvanceResearchResult =
+  | { ok: true; state: 'running'; responseId: string; step: number; note: string | null }
+  | {
+      ok: true;
+      state: 'answered';
+      responseId: string;
+      reportText: string;
+      cutOff: boolean;
+      inputTokens: number | null;
+      outputTokens: number | null;
+    }
+  | ResearchFailure;
+
+type FoundryCall = { ok: true; body: unknown } | ResearchFailure;
+
+function failure(code: ResearchFailure['code'], message: string): ResearchFailure {
+  return { ok: false, code, message };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function providerDetail(body: unknown): string {
+  if (isRecord(body) && isRecord(body.error) && typeof body.error.message === 'string') {
+    return body.error.message.replace(/\s+/g, ' ').slice(0, 300);
+  }
+  return '';
+}
+
+async function callFoundry(
+  ctx: FoundryContext,
+  path: string,
+  init: { method: 'GET' | 'POST'; body?: string; timeoutMs: number }
+): Promise<FoundryCall> {
+  let response: Response;
+  try {
+    response = await fetch(`${FOUNDRY_PROJECT_ENDPOINT}${path}`, {
+      method: init.method,
+      headers: {
+        Authorization: `Bearer ${ctx.Tokens.AzureAI}`,
+        'Content-Type': 'application/json',
+      },
+      body: init.body,
+      signal: AbortSignal.timeout(init.timeoutMs),
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      return failure('PROVIDER_TIMEOUT', 'The research agent did not respond in time.');
+    }
+    return failure('PROVIDER_REJECTED', 'The research agent could not be reached.');
+  }
+
+  let body: unknown = null;
+  try {
+    body = (await response.json()) as unknown;
+  } catch {
+    if (response.ok) {
+      return failure('PROVIDER_REJECTED', 'The research agent returned an unreadable response.');
+    }
+  }
+
+  const detail = providerDetail(body);
+  if (response.status === 401 || response.status === 403) {
+    return failure(
+      'AUTHENTICATION_FAILED',
+      `This app identity is not authorised to use the Foundry research agent.${detail ? ` ${detail}` : ''}`
+    );
+  }
+  if (response.status === 404) {
+    return failure('NOT_FOUND', 'The research run was not found.');
+  }
+  if (response.status === 429) {
+    return failure(
+      'RATE_LIMITED',
+      'The research model is at its rate limit. Wait a minute and try again.'
+    );
+  }
+  if (!response.ok) {
+    return failure(
+      'PROVIDER_REJECTED',
+      `The research agent rejected the request (HTTP ${String(response.status)}).${detail ? ` ${detail}` : ''}`
+    );
+  }
+  return { ok: true, body };
+}
+
+function lastOutputText(output: unknown): string | null {
+  if (!Array.isArray(output)) return null;
+  let result: string | null = null;
+  for (const item of output) {
+    if (!isRecord(item) || item.type !== 'message' || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (isRecord(part) && part.type === 'output_text' && typeof part.text === 'string') {
+        result = part.text;
+      }
+    }
+  }
+  return result;
+}
+
+function tokenCount(usage: unknown, key: string): number | null {
+  if (!isRecord(usage)) return null;
+  const value = usage[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function responseIdFrom(body: unknown): string | null {
+  return isRecord(body) && typeof body.id === 'string' && RUN_ID_PATTERN.test(body.id)
+    ? body.id
+    : null;
+}
+
+function agentRequest(extra: Record<string, unknown>): string {
+  return JSON.stringify({
+    agent_reference: { type: 'agent_reference', name: AGENT_NAME, version: AGENT_VERSION },
+    background: true,
+    max_output_tokens: 16_000,
+    ...extra,
+  });
+}
+
+udf.func(
+  'startTerminalResearch',
+  async (
+    ctx: FoundryContext,
+    region: string,
+    area: string,
+    skipCodes: string[]
+  ): Promise<StartResearchResult> => {
+    if (typeof region !== 'string' || !Object.hasOwn(REGION_LABELS, region)) {
+      return failure('INVALID_INPUT', 'Choose Europe, United States or Worldwide.');
+    }
+    const trimmedArea = typeof area === 'string' ? area.replace(/\s+/g, ' ').trim() : '';
+    if (!AREA_PATTERN.test(trimmedArea)) {
+      return failure(
+        'INVALID_INPUT',
+        'Enter a country, state or area name of 2 to 120 letters, numbers or simple punctuation.'
+      );
+    }
+    if (!Array.isArray(skipCodes)) {
+      return failure('INVALID_INPUT', 'The list of airports to skip is not valid.');
+    }
+    const codes = [
+      ...new Set(
+        skipCodes
+          .filter((code): code is string => typeof code === 'string')
+          .map((code) => code.trim().toUpperCase())
+          .filter((code) => /^[A-Z]{3}$/.test(code))
+      ),
+    ].slice(0, MAX_SKIP_CODES);
+
+    const regionLabel = REGION_LABELS[region as keyof typeof REGION_LABELS];
+    const input =
+      `Region: ${trimmedArea} (${regionLabel}). List operating passenger airports and their passenger terminals. ` +
+      `Already in register (skip): ${codes.length > 0 ? codes.join(', ') : 'none'}.`;
+
+    const result = await callFoundry(ctx, '/openai/v1/responses', {
+      method: 'POST',
+      timeoutMs: START_TIMEOUT_MS,
+      body: agentRequest({ input, max_tool_calls: 5 }),
+    });
+    if (!result.ok) return result;
+
+    const responseId = responseIdFrom(result.body);
+    if (!responseId) {
+      return failure('PROVIDER_REJECTED', 'The research agent did not return a run identifier.');
+    }
+    return { ok: true, responseId };
+  },
+  []
+);
+
+udf.func(
+  'advanceTerminalResearch',
+  async (
+    ctx: FoundryContext,
+    responseId: string,
+    step: number
+  ): Promise<AdvanceResearchResult> => {
+    if (typeof responseId !== 'string' || !RUN_ID_PATTERN.test(responseId)) {
+      return failure('INVALID_INPUT', 'The research run identifier is not valid.');
+    }
+    if (!Number.isInteger(step) || step < 0 || step > MAX_CONTINUATIONS) {
+      return failure('INVALID_INPUT', 'The research step is not valid.');
+    }
+
+    const result = await callFoundry(ctx, `/openai/v1/responses/${responseId}`, {
+      method: 'GET',
+      timeoutMs: POLL_TIMEOUT_MS,
+    });
+    if (!result.ok) return result;
+
+    const body = result.body;
+    if (
+      !isRecord(body) ||
+      !isRecord(body.agent_reference) ||
+      body.agent_reference.name !== AGENT_NAME
+    ) {
+      return failure('NOT_FOUND', 'The research run was not found.');
+    }
+
+    const status = typeof body.status === 'string' ? body.status : 'unknown';
+    if (status === 'queued' || status === 'in_progress') {
+      return { ok: true, state: 'running', responseId, step, note: null };
+    }
+    if (status !== 'completed' && status !== 'incomplete') {
+      const detail = providerDetail(body);
+      return failure(
+        'RUN_FAILED',
+        `The research agent run ${status}.${detail ? ` Foundry reported: ${detail}` : ''}`
+      );
+    }
+
+    const text = lastOutputText(body.output);
+    if (text !== null && text.includes('"airports"')) {
+      return {
+        ok: true,
+        state: 'answered',
+        responseId,
+        reportText: text.slice(0, MAX_REPORT_CHARS),
+        cutOff: status === 'incomplete' || text.length > MAX_REPORT_CHARS,
+        inputTokens: tokenCount(body.usage, 'input_tokens'),
+        outputTokens: tokenCount(body.usage, 'output_tokens'),
+      };
+    }
+
+    // The model sometimes stops with planning notes or hits its output limit
+    // before writing the report. Ask it to answer from the searches it already ran.
+    if (step >= MAX_CONTINUATIONS) {
+      return failure(
+        'NO_REPORT',
+        `The research agent stopped (${status}) without returning a report after ${String(step + 1)} attempts. Try a smaller area.`
+      );
+    }
+    const continuation = await callFoundry(ctx, '/openai/v1/responses', {
+      method: 'POST',
+      timeoutMs: START_TIMEOUT_MS,
+      body: agentRequest({
+        previous_response_id: responseId,
+        input: FORCE_ANSWER_PROMPT,
+        tool_choice: 'none',
+      }),
+    });
+    if (!continuation.ok) {
+      if (continuation.code === 'RATE_LIMITED') {
+        return {
+          ok: true,
+          state: 'running',
+          responseId,
+          step,
+          note: 'Waiting for model capacity before asking for the final report.',
+        };
+      }
+      return continuation;
+    }
+    const nextId = responseIdFrom(continuation.body);
+    if (!nextId) {
+      return failure('PROVIDER_REJECTED', 'The research agent did not return a run identifier.');
+    }
+    return {
+      ok: true,
+      state: 'running',
+      responseId: nextId,
+      step: step + 1,
+      note: 'Asking the agent to write its report from the searches it ran.',
+    };
+  },
+  []
+);

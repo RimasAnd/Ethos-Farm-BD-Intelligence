@@ -1,0 +1,103 @@
+{
+  "runtime": "TypeScript",
+  "functionsMetadata": [
+    {
+      "name": "startAirportResearch",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "startAirportResearch"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_AzureAI",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "AzureAI"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<StartResearchResult>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "FoundryContext",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "query",
+            "dataType": "string",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'startAirportResearch',\r\n  async (ctx: FoundryContext, query: string): Promise<StartResearchResult> => {\r\n    const trimmed = typeof query === 'string' ? query.trim() : '';\r\n    if (trimmed.length < 3 || trimmed.length > 500) {\r\n      return failure('INVALID_INPUT', 'Enter a research request of 3 to 500 characters.');\r\n    }\r\n\r\n    const result = await callFoundry(ctx, '/openai/v1/responses', {\r\n      method: 'POST',\r\n      timeoutMs: START_TIMEOUT_MS,\r\n      body: JSON.stringify({\r\n        agent_reference: { type: 'agent_reference', name: AGENT_NAME, version: AGENT_VERSION },\r\n        input: trimmed,\r\n        background: true,\r\n        max_tool_calls: 8,\r\n        max_output_tokens: 6000,\r\n      }),\r\n    });\r\n    if (!result.ok) return result;\r\n\r\n    const body = result.body;\r\n    if (!isRecord(body) || typeof body.id !== 'string' || !RUN_ID_PATTERN.test(body.id)) {\r\n      return failure('PROVIDER_REJECTED', 'The research agent did not return a run identifier.');\r\n    }\r\n    return {\r\n      ok: true,\r\n      runId: body.id,\r\n      status: typeof body.status === 'string' ? body.status : 'queued',\r\n    };\r\n  },\r\n  []\r\n)",
+      "capabilities": []
+    },
+    {
+      "name": "getAirportResearch",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "getAirportResearch"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_AzureAI",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "AzureAI"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<GetResearchResult>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "FoundryContext",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "runId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func(\r\n  'getAirportResearch',\r\n  async (ctx: FoundryContext, runId: string): Promise<GetResearchResult> => {\r\n    if (typeof runId !== 'string' || !RUN_ID_PATTERN.test(runId)) {\r\n      return failure('INVALID_INPUT', 'The research run identifier is not valid.');\r\n    }\r\n\r\n    const result = await callFoundry(ctx, `/openai/v1/responses/${runId}`, {\r\n      method: 'GET',\r\n      timeoutMs: POLL_TIMEOUT_MS,\r\n    });\r\n    if (!result.ok) return result;\r\n\r\n    const body = result.body;\r\n    if (\r\n      !isRecord(body) ||\r\n      !isRecord(body.agent_reference) ||\r\n      body.agent_reference.name !== AGENT_NAME\r\n    ) {\r\n      return failure('NOT_FOUND', 'The research run was not found.');\r\n    }\r\n\r\n    const status = typeof body.status === 'string' ? body.status : 'unknown';\r\n    const fullText = status === 'completed' ? lastOutputText(body.output) : null;\r\n    return {\r\n      ok: true,\r\n      runId,\r\n      status,\r\n      reportText: fullText === null ? null : fullText.slice(0, MAX_REPORT_CHARS),\r\n      truncated: fullText !== null && fullText.length > MAX_REPORT_CHARS,\r\n      inputTokens: tokenCount(body.usage, 'input_tokens'),\r\n      outputTokens: tokenCount(body.usage, 'output_tokens'),\r\n    };\r\n  },\r\n  []\r\n)",
+      "capabilities": []
+    }
+  ],
+  "packageVersions": {
+    "@microsoft/fabric-user-data-functions": "2.1.0"
+  },
+  "workerCapabilities": [
+    "secrets-endpoint"
+  ]
+}

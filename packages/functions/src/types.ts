@@ -17,12 +17,20 @@
  */
 
 export type AppFunctionsSchema = {
-  startAirportResearch: {
-    input: { query: string };
-    output: { ok: true; runId: string; status: string } | { ok: false; code: 'INVALID_INPUT' | 'AUTHENTICATION_FAILED' | 'PROVIDER_REJECTED' | 'PROVIDER_TIMEOUT' | 'NOT_FOUND'; message: string };
+  createTenderBatch: {
+    input: { requestJson: string };
+    output: { ok: true; runIds: string[] } | { ok: false; message: string };
   };
-  getAirportResearch: {
+  advanceTenderSearch: {
     input: { runId: string };
-    output: { ok: false; code: 'INVALID_INPUT' | 'AUTHENTICATION_FAILED' | 'PROVIDER_REJECTED' | 'PROVIDER_TIMEOUT' | 'NOT_FOUND'; message: string } | { ok: true; runId: string; status: string; reportText: null | string; truncated: boolean; inputTokens: null | number; outputTokens: null | number };
+    output: { ok: false; message: string } | { ok: true; runId: string; state: 'running' | 'finished' };
+  };
+  startTerminalResearch: {
+    input: { region: string; area: string; skipCodes: string };
+    output: { ok: true; responseId: string } | { ok: false; code: 'INVALID_INPUT' | 'AUTHENTICATION_FAILED' | 'PROVIDER_REJECTED' | 'PROVIDER_TIMEOUT' | 'RATE_LIMITED' | 'NOT_FOUND' | 'RUN_FAILED' | 'NO_REPORT'; message: string };
+  };
+  advanceTerminalResearch: {
+    input: { responseId: string; step: number };
+    output: { ok: false; code: 'INVALID_INPUT' | 'AUTHENTICATION_FAILED' | 'PROVIDER_REJECTED' | 'PROVIDER_TIMEOUT' | 'RATE_LIMITED' | 'NOT_FOUND' | 'RUN_FAILED' | 'NO_REPORT'; message: string } | { ok: true; state: 'running'; responseId: string; step: number; note: null | string } | { ok: true; state: 'answered'; responseId: string; reportText: string; cutOff: boolean; inputTokens: null | number; outputTokens: null | number };
   };
 };

@@ -9,6 +9,14 @@ vi.mock('./Welcome.activity', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./Welcome.activity')>();
   return { ...actual, useSourceActivity: () => null };
 });
+vi.mock('./services/airport-database.service', () => ({
+  loadAirportDatabase: vi.fn(async () => []),
+  errorText: (error: unknown) => String(error),
+}));
+vi.mock('./services/tenders.service', () => ({
+  loadTenderWorkspace: vi.fn(async () => ({ runs: [], notices: [] })),
+  loadTenderTracking: vi.fn(async () => new Map()),
+}));
 
 const authenticated: OpaqueSession = {
   user: null,
@@ -41,7 +49,7 @@ describe('protected app content with standalone sign-in', () => {
     vi.unstubAllGlobals();
   });
 
-  it('does not render the welcome while session resolution is pending', () => {
+  it('does not render the directory while session resolution is pending', () => {
     const auth = service();
     auth.resolveSession = vi.fn(
       () => new Promise<OpaqueSession | null>(() => {})
@@ -64,7 +72,7 @@ describe('protected app content with standalone sign-in', () => {
     expect(screen.queryByText(/outside Fabric/)).toBeNull();
   });
 
-  it('renders the welcome only after a silent authenticated session resolves', async () => {
+  it('renders the directory only after a silent authenticated session resolves', async () => {
     const auth = service();
     auth.resolveSession = vi.fn(async () => authenticated);
     render(<Root rayfinAuthService={auth} />);

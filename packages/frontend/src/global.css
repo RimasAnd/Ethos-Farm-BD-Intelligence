@@ -8,8 +8,8 @@
    `useCssTheme()` and project them into a JS theme object (Vega's SVG output
    cannot resolve `var()` references). */
 @theme static {
-  --color-brand: #0f6cbd; /* bar/area fills, button-like brand surfaces */
-  --color-brand-foreground: #0f6cbd; /* line/point marks, branded text & emphasis */
+  --color-brand: #176f60; /* bar/area fills, button-like brand surfaces */
+  --color-brand-foreground: #176f60; /* line/point marks, branded text & emphasis */
   --color-hover: #f5f5f5; /* row/cell hover surface in DataGrid + visuals */
 }
 
@@ -17,23 +17,23 @@
   /* Color tokens — light theme
      Usage: bg-*, text-*, border-* (e.g. bg-primary text-primary-foreground)
      Each token has a -foreground pair for text on that surface. */
-  --color-background: #ffffff; /* page background */
-  --color-foreground: #242424; /* default text */
+  --color-background: #f7f9fb; /* page background */
+  --color-foreground: #1b2b3c; /* default text */
 
   --color-card: #ffffff; /* card surfaces */
-  --color-card-foreground: #242424;
+  --color-card-foreground: #1b2b3c;
 
   --color-popover: #ffffff; /* popover/dropdown surfaces */
   --color-popover-foreground: #242424;
 
-  --color-primary: #0f6cbd; /* primary actions & buttons */
+  --color-primary: #176f60; /* primary actions & buttons */
   --color-primary-foreground: #ffffff;
 
   --color-secondary: #fafafa; /* secondary actions */
   --color-secondary-foreground: #242424;
 
-  --color-muted: #f0f0f0; /* subtle backgrounds */
-  --color-muted-foreground: #616161; /* subdued text */
+  --color-muted: #eef3f5; /* subtle backgrounds */
+  --color-muted-foreground: #566777; /* subdued text */
 
   --color-accent: #f5f5f5; /* accent highlights */
   --color-accent-foreground: #242424;
@@ -41,9 +41,9 @@
   --color-destructive: #c50f1f; /* errors & destructive actions */
   --color-destructive-foreground: #ffffff;
 
-  --color-border: #e0e0e0; /* default border */
-  --color-input: #e0e0e0; /* input field borders */
-  --color-ring: #0f6cbd; /* focus rings */
+  --color-border: #dce4e9; /* default border */
+  --color-input: #c7d2db; /* input field borders */
+  --color-ring: #176f60; /* focus rings */
 
   --radius-none: 0;
   --radius-sm: 2px;
@@ -109,7 +109,7 @@
   /* Font Families
      Usage: font-* (e.g. font-heading, font-base) */
   --font-heading:
-    'Segoe UI', 'Segoe UI Web (West European)',
+    Bahnschrift, 'Segoe UI', 'Segoe UI Web (West European)',
     /* headings, titles, display text */ -apple-system, BlinkMacSystemFont,
     Roboto, 'Helvetica Neue', sans-serif;
   --font-base:
@@ -140,25 +140,30 @@
 }
 
 @layer base {
-  .dark {
-    /* Color tokens — dark theme */
-    --color-background: #292929;
-    --color-foreground: #ffffff;
+  html {
+    color-scheme: light;
+  }
 
-    --color-card: #292929;
-    --color-card-foreground: #ffffff;
+  .dark {
+    color-scheme: dark;
+    /* Color tokens — dark theme */
+    --color-background: #101e2b;
+    --color-foreground: #edf3f8;
+
+    --color-card: #172a3b;
+    --color-card-foreground: #edf3f8;
 
     --color-popover: #292929;
     --color-popover-foreground: #ffffff;
 
-    --color-primary: #115ea3;
-    --color-primary-foreground: #ffffff;
+    --color-primary: #6ed5be;
+    --color-primary-foreground: #102238;
 
     --color-secondary: #1f1f1f;
     --color-secondary-foreground: #ffffff;
 
-    --color-muted: #141414;
-    --color-muted-foreground: #adadad;
+    --color-muted: #213749;
+    --color-muted-foreground: #b0c2d0;
 
     --color-accent: #3d3d3d;
     --color-accent-foreground: #ffffff;
@@ -166,12 +171,12 @@
     --color-destructive: #c50f1f;
     --color-destructive-foreground: #ffffff;
 
-    --color-border: #525252;
-    --color-input: #525252;
-    --color-ring: #479ef5;
+    --color-border: #365064;
+    --color-input: #496477;
+    --color-ring: #6ed5be;
 
-    --color-brand: #115ea3;
-    --color-brand-foreground: #479ef5;
+    --color-brand: #6ed5be;
+    --color-brand-foreground: #6ed5be;
     --color-hover: #3d3d3d;
   }
 }

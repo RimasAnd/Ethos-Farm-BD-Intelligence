@@ -1,36 +1,25 @@
-import {
-  authenticated,
-  date,
-  entity,
-  many,
-  set,
-  text,
-  uuid,
-} from '@microsoft/rayfin-core';
+import { authenticated, entity, many, set, text, uuid } from '@microsoft/rayfin-core';
 
 import { Terminal } from './Terminal.js';
 
-/**
- * A commercial passenger airport in the human-approved master register.
- * Shared by every signed-in team member; rows are only created when a
- * reviewer approves a research proposal.
- */
+/** A passenger airport in the Ethos Farm airport database, keyed by IATA code. */
 @entity()
 @authenticated('*')
 export class Airport {
   @uuid() id!: string;
+  @text({ min: 3, max: 3, unique: true }) iataCode!: string;
   @text({ min: 1, max: 200 }) name!: string;
-  @text({ optional: true, max: 3 }) iataCode?: string | null;
-  @text({ optional: true, max: 4 }) icaoCode?: string | null;
-  @text({ min: 1, max: 100 }) country!: string;
-  @text({ optional: true, max: 100 }) city?: string | null;
-  @set('europe', 'united-states', 'worldwide')
-  region!: 'europe' | 'united-states' | 'worldwide';
-  @set('domestic', 'international', 'both', 'unconfirmed')
-  passengerService!: 'domestic' | 'international' | 'both' | 'unconfirmed';
-  @text({ max: 1000 }) sourceUrls!: string;
-  @text({ max: 200 }) approvedBy!: string;
-  @date() approvedAt!: Date;
-  @date() updatedAt!: Date;
+  @set('under-2m', '2-5m', '5-15m', '15-25m', '25-40m', 'over-40m')
+  passengerSize!: 'under-2m' | '2-5m' | '5-15m' | '15-25m' | '25-40m' | 'over-40m';
+  @set('africa', 'asia-pacific', 'europe', 'latin-america-caribbean', 'middle-east', 'north-america')
+  region!:
+    | 'africa'
+    | 'asia-pacific'
+    | 'europe'
+    | 'latin-america-caribbean'
+    | 'middle-east'
+    | 'north-america';
+  @text({ min: 2, max: 2 }) countryCode!: string;
+  @text({ min: 1, max: 100 }) countryName!: string;
   @many(() => Terminal) terminals?: Terminal[];
 }

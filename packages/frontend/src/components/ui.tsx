@@ -23,10 +23,6 @@ export function PageHeading({
   );
 }
 
-export function DemoBadge() {
-  return <span className="demo-badge">DEMO DATA</span>;
-}
-
 export function StatusPill({
   children,
   tone = 'neutral',

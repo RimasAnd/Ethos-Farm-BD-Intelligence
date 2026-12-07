@@ -1,137 +1,120 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { parseAirportResearchReport } from '@rayfin-app/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { TerminalRecord } from '@rayfin-app/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '@/App';
-import type { AirportResearchService } from '@/services/airport-research.service';
+import type { DatabaseAirport } from '@/services/airport-database.service';
 
-const runResearch = vi.hoisted(() => vi.fn<AirportResearchService['run']>());
-
-vi.mock('@/services/airport-research.service', () => ({
-  foundryAirportResearchService: { run: runResearch },
+const service = vi.hoisted(() => ({ loadAirportDatabase: vi.fn() }));
+vi.mock('@/services/airport-database.service', () => ({
+  loadAirportDatabase: service.loadAirportDatabase,
+  errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+}));
+vi.mock('@/services/terminal-research.service', () => ({
+  loadTerminalResearch: vi.fn(async () => []),
+  startTerminalResearch: vi.fn(async () => {}),
+  checkTerminalResearch: vi.fn(async () => 'answered'),
+}));
+vi.mock('@/services/tenders.service', () => ({
+  loadTenderWorkspace: vi.fn(async () => ({ runs: [], notices: [] })),
+  loadTenderTracking: vi.fn(async () => new Map()),
+  loadAirportActivity: vi.fn(async () => new Map()),
 }));
 
-describe('BD intelligence application', () => {
-  it('navigates to the tender register and filters demonstration records', () => {
-    render(<App />);
+function renderAirports() {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Airports database' }));
+}
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tenders & Procurement' }));
-    expect(
-      screen.getByRole('heading', { name: 'Tenders & Procurement' })
-    ).toBeVisible();
-    expect(screen.getByText('Illustrative records only.')).toBeVisible();
+function terminal(id: string, name: string, airportId: string, traffic: Partial<TerminalRecord> = {}): TerminalRecord {
+  return {
+    id,
+    name,
+    terminalKey: `${airportId}|${name}`,
+    domestic: false,
+    international: true,
+    schengen: false,
+    transborder: false,
+    airport_id: airportId,
+    ...traffic,
+  };
+}
 
-    fireEvent.change(screen.getByLabelText('Search demo tenders'), {
-      target: { value: 'Alderwick' },
-    });
+const heathrow: DatabaseAirport = {
+  id: 'lhr',
+  iataCode: 'LHR',
+  name: 'Heathrow Airport',
+  passengerSize: 'over-40m',
+  region: 'europe',
+  countryCode: 'GB',
+  countryName: 'United Kingdom',
+  terminals: [terminal('lhr-2', '2', 'lhr', { domestic: true }), terminal('lhr-5', '5', 'lhr')],
+};
 
-    expect(
-      screen.getByText('DEMO - Passenger experience improvement services')
-    ).toBeVisible();
-    expect(
-      screen.queryByText('DEMO - Terminal customer service training')
-    ).toBeNull();
-  });
+const abidjan: DatabaseAirport = {
+  id: 'abj',
+  iataCode: 'ABJ',
+  name: 'Felix Houphouet-Boign Airport',
+  passengerSize: '2-5m',
+  region: 'africa',
+  countryCode: 'CI',
+  countryName: "Cote d'Ivoire",
+  terminals: [terminal('abj-1', 'Main', 'abj')],
+};
 
-  it('updates shortlist and bid decisions in the demo tender state', () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Tenders & Procurement' }));
-
-    const tenderTitle = 'DEMO - Passenger experience improvement services';
-    fireEvent.change(screen.getByLabelText(`Bid decision for ${tenderTitle}`), {
-      target: { value: 'Bid' },
-    });
-    expect(
-      screen.getByLabelText(`Bid decision for ${tenderTitle}`)
-    ).toHaveValue('Bid');
-
-    fireEvent.click(screen.getByRole('button', { name: `Shortlist ${tenderTitle}` }));
-    expect(screen.getByText('1 shortlisted')).toBeVisible();
-  });
-
-  it('allows editing company knowledge as a session-only draft', () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Company Knowledge' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit knowledge' }));
-    fireEvent.change(screen.getByLabelText('Company name'), {
-      target: { value: 'Ethos Farm Demo' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-
-    expect(screen.getByLabelText('Company name')).toHaveValue('Ethos Farm Demo');
-    expect(
-      screen.getByText('Draft updated for this browser session only.')
-    ).toBeVisible();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Company Knowledge' }));
-    expect(screen.getByLabelText('Company name')).toHaveValue('Ethos Farm Demo');
-  });
-
-  it('runs airport research and shows cited findings as unverified', async () => {
-    runResearch.mockImplementation(async (_query, { onProgress }) => {
-      onProgress('in_progress');
-      const parsed = parseAirportResearchReport(
-        JSON.stringify({
-          scope: 'Heathrow terminals',
-          coverage: 'partial',
-          airports: [
-            {
-              name: 'London Heathrow',
-              iataCode: 'LHR',
-              passengerService: 'both',
-              findings: [],
-              terminals: [
-                {
-                  name: 'Terminal 5',
-                  findings: [
-                    {
-                      field: 'operator',
-                      value: 'Example operator',
-                      status: 'Verified',
-                      evidence: [{ url: 'https://example.com/t5', title: 'Example source' }],
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        })
-      );
-      if (!parsed.ok) throw new Error(parsed.reason);
-      return { runId: 'resp_test', report: parsed.report, truncated: false, inputTokens: 1, outputTokens: 2 };
-    });
-
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI Research' }));
-    fireEvent.change(screen.getByLabelText('Your research question'), {
-      target: { value: 'Heathrow terminal operators' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Run research' }));
-
-    expect(await screen.findByRole('heading', { name: 'Terminal 5' })).toBeVisible();
-    expect(screen.getByText('Unverified - human review required')).toBeVisible();
-    expect(screen.getByRole('link', { name: /Example source/ })).toHaveAttribute(
-      'href',
-      'https://example.com/t5'
+describe('Airports database', () => {
+  beforeEach(() => {
+    service.loadAirportDatabase.mockResolvedValue([heathrow, abidjan]);
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     );
-    expect(runResearch).toHaveBeenCalledWith('Heathrow terminal operators', expect.anything());
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it('surfaces research failures instead of inventing a result', async () => {
-    runResearch.mockRejectedValue(
-      new Error('This app identity is not authorised to use the Foundry research agent.')
-    );
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'AI Research' }));
-    fireEvent.change(screen.getByLabelText('Your research question'), {
-      target: { value: 'Find Heathrow terminals' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Run research' }));
+  it('lists airports with totals and filters them by search', async () => {
+    renderAirports();
+    expect(await screen.findByRole('button', { name: 'Heathrow Airport' })).toBeVisible();
+    expect(screen.getByLabelText('Database totals')).toHaveTextContent('Airports2Terminals3Countries2');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This app identity is not authorised to use the Foundry research agent.'
-    );
-    expect(screen.queryByText('Agent report')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'abj' } });
+    expect(screen.queryByRole('button', { name: 'Heathrow Airport' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Felix Houphouet-Boign Airport' })).toBeVisible();
+  });
+
+  it('opens terminal details from an expanded airport and navigates back', async () => {
+    renderAirports();
+    fireEvent.click(await screen.findByRole('button', { name: 'Heathrow Airport' }));
+    const list = screen.getByRole('list', { name: 'Heathrow Airport terminals' });
+    fireEvent.click(within(list).getByRole('button', { name: /Terminal 2/ }));
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Terminal 2' })).toHaveFocus();
+    expect(screen.getByText('Domestic, International')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Terminal 5/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Terminal 5' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to airports database/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Airports database' })).toBeVisible();
+  });
+
+  it('pages the all-terminals view', async () => {
+    renderAirports();
+    await screen.findByRole('button', { name: 'Heathrow Airport' });
+    fireEvent.click(screen.getByRole('button', { name: 'All terminals' }));
+    fireEvent.change(screen.getByLabelText('Rows per page'), { target: { value: '5' } });
+    expect(screen.getByText('Showing 1–3 of 3 terminals')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  });
+
+  it('shows a load failure with a retry', async () => {
+    service.loadAirportDatabase.mockRejectedValueOnce(new Error('Permission denied.'));
+    renderAirports();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Permission denied.');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })));
+    expect(await screen.findByRole('button', { name: 'Heathrow Airport' })).toBeVisible();
   });
 });

@@ -1,352 +1,98 @@
-import {
-  ArrowUpRight,
-  CalendarDays,
-  CheckCircle2,
-  Clock3,
-  FileSearch,
-  type LucideIcon,
-  MapPin,
-  Radio,
-  Sparkles,
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
+import { tenderPursuitLabels, tenderPursuitStatuses, type TenderPursuitStatus, type TenderTrackingRecord } from '@rayfin-app/shared';
+import { useAppNavigation } from '@/lib/navigation';
+import { researchDate } from '@/lib/terminal-research';
+import { errorText } from '@/services/airport-database.service';
+import { loadTenderTracking, loadTenderWorkspace, type SavedTenderNotice, type SavedTenderRun } from '@/services/tenders.service';
+import { daysUntil, tenderButton } from '@/lib/tender-format';
+import { TenderResults } from '@/components/tender-results';
 
-import {
-  commercialVerticals,
-  type OpportunityRecord,
-  type TenderRecord,
-} from '@rayfin-app/shared';
+const control = 'rounded-md border border-border bg-background px-300 py-200 text-200 text-foreground focus-visible:outline-2 focus-visible:outline-primary';
+type Data = { runs: SavedTenderRun[]; notices: SavedTenderNotice[]; tracking: Map<string, TenderTrackingRecord> };
+const closed: TenderPursuitStatus[] = ['won', 'lost', 'not-pursuing'];
 
-import { EmptyState, PageHeading, Panel, StatusPill } from '../components/ui';
-import { verticalLabel } from '../lib/vertical-label';
-
-export function OverviewPage({
-  tenders,
-  opportunities,
-  onNavigateToTenders,
-}: {
-  tenders: TenderRecord[];
-  opportunities: OpportunityRecord[];
-  onNavigateToTenders: () => void;
-}) {
-  const openTenders = tenders.filter((tender) => tender.status === 'Open');
-  const highPriority = opportunities.filter(
-    (opportunity) => opportunity.priority === 'High'
-  );
-  const upcomingDeadlines = openTenders;
-
-  const verticalCounts = commercialVerticals.map((vertical) => ({
-    name: vertical.name,
-    count: opportunities.filter((opportunity) =>
-      opportunity.verticals.includes(vertical.id)
-    ).length,
-  }));
-  const maxVerticalCount = Math.max(...verticalCounts.map((item) => item.count), 1);
-  const regionalCounts = [
-    { name: 'Europe', count: tenders.filter((tender) => tender.region.startsWith('Europe')).length },
-    { name: 'Middle East', count: tenders.filter((tender) => tender.region.startsWith('Middle East')).length },
-    { name: 'North America', count: tenders.filter((tender) => tender.region.startsWith('North America')).length },
-  ];
-  const maxRegionCount = Math.max(...regionalCounts.map((item) => item.count), 1);
-
-  return (
-    <div className="page-stack">
-      <PageHeading
-        eyebrow="BUSINESS DEVELOPMENT"
-        title="Overview"
-        description="A working view of the opportunity pipeline. Every record shown here is illustrative demonstration data."
-        actions={<StatusPill tone="blue">Demo workspace</StatusPill>}
-      />
-
-      <div className="demo-banner">
-        <div className="demo-banner-icon">
-          <Sparkles aria-hidden="true" size={18} />
-        </div>
-        <div>
-          <strong>Demonstration data only</strong>
-          <p>
-            No live tenders, deadlines, values, buyer details or monitoring checks
-            are connected to this workspace.
-          </p>
-        </div>
-      </div>
-
-      <div className="stats-grid">
-        <StatCard
-          label="Open demo tenders"
-          value={String(openTenders.length)}
-          detail="Illustrative records"
-          icon={FileSearch}
-          tone="navy"
-        />
-        <StatCard
-          label="New opportunities"
-          value={String(
-            opportunities.filter((item) => item.status === 'New').length
-          )}
-          detail="In the demo pipeline"
-          icon={ArrowUpRight}
-          tone="teal"
-        />
-        <StatCard
-          label="High priority"
-          value={String(highPriority.length)}
-          detail="Not yet assessed"
-          icon={Sparkles}
-          tone="amber"
-        />
-        <StatCard
-          label="Upcoming deadlines"
-          value={String(upcomingDeadlines.length)}
-          detail="Demo dates only"
-          icon={CalendarDays}
-          tone="blue"
-        />
-      </div>
-
-      <div className="overview-grid">
-        <Panel
-          title="Opportunities by vertical"
-          subtitle="Illustrative pipeline distribution"
-          className="chart-panel"
-        >
-          <div className="bar-list">
-            {verticalCounts.map((item, index) => (
-              <div className="bar-row" key={item.name}>
-                <div className="bar-label">
-                  <span>{verticalLabel(commercialVerticals[index].id)}</span>
-                  <strong>{item.count}</strong>
-                </div>
-                <div className="bar-track">
-                  <span
-                    className={`bar-fill bar-fill-${index + 1}`}
-                    style={{
-                      width: `${Math.max((item.count / maxVerticalCount) * 100, item.count ? 8 : 0)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </Panel>
-
-        <Panel
-          title="Opportunities by region"
-          subtitle="Based on demonstration records"
-          className="chart-panel"
-        >
-          <div className="bar-list region-bars">
-            {regionalCounts.map((item, index) => (
-              <div className="bar-row" key={item.name}>
-                <div className="bar-label">
-                  <span>{item.name}</span>
-                  <strong>{item.count}</strong>
-                </div>
-                <div className="bar-track">
-                  <span
-                    className={`bar-fill bar-fill-${index + 2}`}
-                    style={{
-                      width: `${Math.max((item.count / maxRegionCount) * 100, item.count ? 8 : 0)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="chart-footnote">
-            <MapPin aria-hidden="true" size={14} />
-            No regional research has been verified.
-          </div>
-        </Panel>
-
-        <Panel
-          title="Procurement monitoring"
-          subtitle="Source checks are not yet configured"
-          className="monitoring-panel"
-        >
-          <div className="monitoring-state">
-            <div className="monitoring-icon">
-              <Radio aria-hidden="true" size={20} />
-            </div>
-            <div>
-              <StatusPill tone="amber">Not connected</StatusPill>
-              <h3>Monitoring is paused</h3>
-              <p>
-                Sources have not been checked. This is different from a
-                successful check that found no opportunities.
-              </p>
-            </div>
-          </div>
-          <button
-            className="text-action"
-            onClick={onNavigateToTenders}
-            type="button"
-          >
-            View tenders and sources <ArrowUpRight aria-hidden="true" size={15} />
-          </button>
-        </Panel>
-
-        <Panel
-          title="Upcoming submissions"
-          subtitle="Example dates only - verify from original notices"
-          className="deadline-panel"
-        >
-          {upcomingDeadlines.length === 0 ? (
-            <EmptyState
-              title="No upcoming demo deadlines"
-              description="No illustrative open tender has a future submission date."
-            />
-          ) : (
-            <div className="deadline-list">
-              {upcomingDeadlines.slice(0, 3).map((tender) => (
-                <div className="deadline-item" key={tender.id}>
-                  <div className="deadline-date">
-                    <CalendarDays aria-hidden="true" size={17} />
-                  </div>
-                  <div className="deadline-copy">
-                    <strong>{tender.title}</strong>
-                    <span>{tender.airport}</span>
-                  </div>
-                  <time dateTime={tender.submissionDeadline}>
-                    {new Date(`${tender.submissionDeadline}T12:00:00`).toLocaleDateString(
-                      'en-GB',
-                      { day: '2-digit', month: 'short' }
-                    )}
-                  </time>
-                </div>
-              ))}
-            </div>
-          )}
-        </Panel>
-
-        <Panel
-          title="Recent research activity"
-          subtitle="No AI or web research has been run"
-          className="activity-panel"
-        >
-          <EmptyState
-            title="Research will appear here"
-            description="Future agent runs will include source evidence, timestamps and verification state."
-          />
-        </Panel>
-
-        <Panel
-          title="Latest commercial developments"
-          subtitle="Verified information only"
-          className="developments-panel"
-        >
-          <EmptyState
-            title="No verified developments"
-            description="Airport and terminal developments will be shown after research sources are connected and reviewed."
-          />
-        </Panel>
-      </div>
-
-      <Panel
-        title="Opportunity pipeline"
-        subtitle="Current demonstration records"
-        action={
-          <button
-            className="text-action"
-            onClick={onNavigateToTenders}
-            type="button"
-          >
-            Explore procurement <ArrowUpRight aria-hidden="true" size={15} />
-          </button>
-        }
-      >
-        {opportunities.length === 0 ? (
-          <EmptyState
-            title="No opportunities yet"
-            description="Add an opportunity once it has been reviewed."
-          />
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table compact-table">
-              <thead>
-                <tr>
-                  <th>Opportunity</th>
-                  <th>Airport / terminal</th>
-                  <th>Verticals</th>
-                  <th>Status</th>
-                  <th>Priority</th>
-                </tr>
-              </thead>
-              <tbody>
-                {opportunities.slice(0, 4).map((opportunity) => (
-                  <tr key={opportunity.id}>
-                    <td>
-                      <strong>{opportunity.title}</strong>
-                      <span className="table-secondary">Demo record</span>
-                    </td>
-                    <td>
-                      <strong>{opportunity.airport}</strong>
-                      <span className="table-secondary">{opportunity.terminal}</span>
-                    </td>
-                    <td>
-                      <span className="table-secondary">
-                        {opportunity.verticals.map(verticalLabel).join(', ')}
-                      </span>
-                    </td>
-                    <td>
-                      <StatusPill
-                        tone={
-                          opportunity.status === 'Pursuing' ||
-                          opportunity.status === 'Bidding'
-                            ? 'green'
-                            : 'neutral'
-                        }
-                      >
-                        {opportunity.status}
-                      </StatusPill>
-                    </td>
-                    <td>
-                      <StatusPill
-                        tone={opportunity.priority === 'High' ? 'amber' : 'neutral'}
-                      >
-                        {opportunity.priority}
-                      </StatusPill>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
-    </div>
-  );
+function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+  return <div className="grid gap-100 rounded-lg border border-border bg-card p-400">
+    <span className="text-200 text-muted-foreground">{label}</span>
+    <strong className="font-numeric text-600 font-semibold leading-600">{value}</strong>
+    {hint && <span className="text-200 text-muted-foreground">{hint}</span>}
+  </div>;
 }
+export function OverviewPage({ onSearch }: { onSearch(): void }) {
+  const { openTender } = useAppNavigation();
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<'active' | 'all' | TenderPursuitStatus>('active');
+  const [sort, setSort] = useState<'deadline' | 'fit'>('deadline');
+  const [includePast, setIncludePast] = useState(false);
+  useEffect(() => {
+    let active = true;
+    Promise.all([loadTenderWorkspace(), loadTenderTracking()]).then(([workspace, tracking]) => {
+      if (active) { setData({ ...workspace, tracking }); setError(''); }
+    }, (reason: unknown) => { if (active) setError(errorText(reason)); });
+    return () => { active = false; };
+  }, [attempt]);
 
-function StatCard({
-  label,
-  value,
-  detail,
-  icon: Icon,
-  tone,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  icon: LucideIcon;
-  tone: 'navy' | 'teal' | 'amber' | 'blue';
-}) {
-  return (
-    <section className="stat-card">
-      <div className={`stat-icon stat-icon-${tone}`}>
-        <Icon aria-hidden="true" size={18} />
+  const statusOf = (row: SavedTenderNotice) => data?.tracking.get(row.noticeKey)?.status ?? 'new';
+  const today = new Date().toISOString().slice(0, 10);
+  const available = useMemo(() => data?.notices.filter(row => !row.submissionDeadline || row.submissionDeadline >= today) ?? [], [data, today]);
+  const rows = useMemo(() => {
+    if (!data) return [];
+    const base = includePast ? data.notices : available;
+    return base.filter(row => {
+      const s = data.tracking.get(row.noticeKey)?.status ?? 'new';
+      return statusFilter === 'all' || (statusFilter === 'active' ? !closed.includes(s) : s === statusFilter);
+    }).sort((a, b) => sort === 'fit'
+      ? b.relevanceScore - a.relevanceScore
+      : (a.submissionDeadline ?? '9999').localeCompare(b.submissionDeadline ?? '9999') || b.relevanceScore - a.relevanceScore);
+  }, [data, available, includePast, statusFilter, sort]);
+
+  if (error) return <div role="alert" className="grid justify-items-start gap-300"><p>{error}</p>
+    <button className={tenderButton} onClick={() => { setError(''); setAttempt(n => n + 1); }} type="button">Retry overview</button></div>;
+  if (!data) return <p role="status">Loading overview…</p>;
+
+  const closingSoon = available.filter(row => row.submissionDeadline && daysUntil(row.submissionDeadline) <= 30).length;
+  const highFit = available.filter(row => row.relevanceScore >= 70).length;
+  const pursuing = data.notices.filter(row => ['pursuing', 'bid-submitted'].includes(statusOf(row))).length;
+  const lastRun = data.runs.find(run => run.status !== 'queued');
+  const counts = new Map(tenderPursuitStatuses.map(s => [s, data.notices.filter(row => statusOf(row) === s).length]));
+
+  return <section className="grid gap-500 text-300">
+    <header className="flex flex-wrap items-center justify-between gap-300">
+      <h1 className="font-heading text-600 font-semibold">Overview</h1>
+      <div className="flex flex-wrap gap-200">
+        <button className={tenderButton} onClick={() => { setData(null); setAttempt(n => n + 1); }} type="button"><RefreshCw aria-hidden="true" className="icon-size-200" />Refresh</button>
+        <button className={`${tenderButton} bg-primary text-primary-foreground`} onClick={onSearch} type="button"><Search aria-hidden="true" className="icon-size-200" />New tender search</button>
       </div>
-      <div className="stat-copy">
-        <span>{label}</span>
-        <strong>{value}</strong>
-        <small>{detail}</small>
+    </header>
+    <div className="grid gap-300 sm:grid-cols-2 xl:grid-cols-4">
+      <Stat label="Available tenders" value={available.length} hint={`${data.notices.length} saved in total`} />
+      <Stat label="Closing within 30 days" value={closingSoon} />
+      <Stat label="High fit (70%+)" value={highFit} hint="Open or upcoming" />
+      <Stat label="Pursuing or bid submitted" value={pursuing} hint={lastRun ? `Last search ${researchDate(lastRun.requestedAt)}` : 'No searches yet'} />
+    </div>
+    <section aria-labelledby="overview-tenders" className="grid gap-300">
+      <div className="flex flex-wrap items-end justify-between gap-300">
+        <h2 id="overview-tenders" className="font-heading text-400 font-semibold">Tenders <span className="text-muted-foreground">({rows.length})</span></h2>
+        <div className="flex flex-wrap items-end gap-300">
+          <label className="grid gap-100 text-200">Status<select className={control} value={statusFilter} onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}>
+            <option value="active">Open pipeline (excl. won, lost, not pursuing)</option><option value="all">All statuses</option>
+            {tenderPursuitStatuses.map(s => <option key={s} value={s}>{tenderPursuitLabels[s]} ({counts.get(s)})</option>)}</select></label>
+          <label className="grid gap-100 text-200">Sort<select className={control} value={sort} onChange={e => setSort(e.target.value as typeof sort)}>
+            <option value="deadline">Closing soonest</option><option value="fit">Best fit</option></select></label>
+          <label className="flex items-center gap-200 py-200 text-200"><input checked={includePast} onChange={e => setIncludePast(e.target.checked)} type="checkbox" />Include past deadline</label>
+        </div>
       </div>
-      <span className="stat-indicator">
-        {tone === 'amber' ? (
-          <Clock3 aria-hidden="true" size={15} />
-        ) : (
-          <CheckCircle2 aria-hidden="true" size={15} />
-        )}
-      </span>
+      <div className="flex flex-wrap gap-200 text-200" aria-label="Tenders by status">
+        {tenderPursuitStatuses.map(s => <button aria-pressed={statusFilter === s} className={`rounded-md border px-200 py-100 focus-visible:outline-2 focus-visible:outline-primary ${statusFilter === s ? 'border-primary bg-primary/10' : 'border-border'}`}
+          key={s} onClick={() => setStatusFilter(statusFilter === s ? 'active' : s)} type="button">{tenderPursuitLabels[s]} <strong className="font-numeric">{counts.get(s)}</strong></button>)}
+      </div>
+      {data.notices.length
+        ? <TenderResults key={`${statusFilter}-${sort}-${includePast}`} notices={rows} tracking={data.tracking} onOpen={row => openTender(row.id)} />
+        : <div className="grid justify-items-start gap-200 rounded-lg border border-border p-400"><p>No tenders saved yet.</p>
+          <button className={tenderButton} onClick={onSearch} type="button">Run a tender search</button></div>}
     </section>
-  );
+  </section>;
 }

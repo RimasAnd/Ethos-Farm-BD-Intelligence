@@ -1,17 +1,26 @@
+import type { AirportRecord, TerminalRecord } from './airport-database.js';
+import type { TerminalResearchRunRecord } from './terminal-research.js';
+import type { CompanyKnowledgeEntryRecord } from './company-knowledge.js';
 import type {
-  AirportRecord,
-  ResearchRunRecord,
-  TerminalProposalRecord,
-  TerminalRecord,
-} from './terminal-register.js';
+  TenderNoteRecord, TenderNoticeRecord, TenderSearchRunRecord, TenderSearchStepRecord, TenderTrackingRecord,
+} from './tenders.js';
 
 /** Must stay in step with `schema` in `@rayfin-app/data`. */
 export type UniversalAppSchema = {
   Airport: AirportRecord;
   Terminal: TerminalRecord;
-  ResearchRun: ResearchRunRecord;
-  TerminalProposal: TerminalProposalRecord;
+  TerminalResearchRun: TerminalResearchRunRecord;
+  CompanyKnowledgeEntry: CompanyKnowledgeEntryRecord;
+  TenderSearchRun: TenderSearchRunRecord;
+  TenderNotice: TenderNoticeRecord;
+  TenderSearchStep: TenderSearchStepRecord;
+  TenderTracking: TenderTrackingRecord;
+  TenderNote: TenderNoteRecord;
 };
+
+export * from './terminal-research.js';
+export * from './company-knowledge.js';
+export * from './tenders.js';
 
 export const commercialVerticals = [
   {
@@ -74,18 +83,6 @@ export const commercialVerticals = [
 ] as const;
 
 export type CommercialVerticalId = (typeof commercialVerticals)[number]['id'];
-
-export type AppSection =
-  | 'overview'
-  | 'tenders'
-  | 'opportunities'
-  | 'airports'
-  | 'developments'
-  | 'competitors'
-  | 'research'
-  | 'knowledge'
-  | 'sources'
-  | 'agents';
 
 export type TenderStatus = 'Open' | 'Upcoming' | 'Closed';
 export type ProcurementStage =
@@ -235,4 +232,4 @@ export interface AgentConfiguration {
   errorLog: string | undefined;
 }
 
-export * from './terminal-register.js';
+export * from './airport-database.js';

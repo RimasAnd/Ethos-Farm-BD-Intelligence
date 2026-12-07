@@ -21,9 +21,9 @@ case studies, qualifications, delivery capabilities or bid eligibility.
   outside UI components.
 - Demonstration records belong in the explicit demo service and must be clearly
   labelled as synthetic.
-- The Rayfin Data service is intentionally disabled. Do not create entities,
-  enable Data, create or alter Fabric databases, or add live procurement or
-  Foundry connections without explicit approval.
+- Rayfin Data is enabled for the airport and terminal research database.
+  Obtain explicit approval before further Fabric database changes or adding
+  live procurement or Foundry connections.
 - Do not add Azure AI Search, standalone Azure SQL, Supabase or other external
   infrastructure.
 - Reuse the existing `BD_APP` in the Ethos Farm UK DEV workspace. Do not create

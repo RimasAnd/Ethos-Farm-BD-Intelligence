@@ -1,27 +1,19 @@
-import {
-  authenticated,
-  date,
-  entity,
-  one,
-  set,
-  text,
-  uuid,
-} from '@microsoft/rayfin-core';
+import { authenticated, boolean, entity, one, text, uuid } from '@microsoft/rayfin-core';
 
 import { Airport } from './Airport.js';
 
-/** An individual passenger terminal of an approved airport. */
+/** A passenger terminal and the traffic types it serves. */
 @entity()
 @authenticated('*')
 export class Terminal {
   @uuid() id!: string;
-  @text({ min: 1, max: 120 }) name!: string;
-  @set('operational', 'under-construction', 'closed', 'unconfirmed')
-  terminalStatus!: 'operational' | 'under-construction' | 'closed' | 'unconfirmed';
-  @text({ optional: true, max: 300 }) notes?: string | null;
-  @text({ max: 1000 }) sourceUrls!: string;
-  @text({ max: 200 }) approvedBy!: string;
-  @date() approvedAt!: Date;
-  @date() updatedAt!: Date;
+  @text({ min: 1, max: 60 }) name!: string;
+  /** `IATA|TERMINAL`, unique so each airport terminal is stored once. */
+  @text({ min: 3, max: 70, unique: true }) terminalKey!: string;
+  @boolean() domestic!: boolean;
+  @boolean() international!: boolean;
+  @boolean() schengen!: boolean;
+  @boolean() transborder!: boolean;
+  @uuid() airport_id!: string;
   @one(() => Airport) airport!: Airport;
 }

@@ -25,7 +25,7 @@
     "build:fabric": "npm run -w @rayfin-app/shared build && node scripts/validate-functions.mjs && npm run -w @rayfin-app/functions build && npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build:fabric",
     "lint": "npm run -w @rayfin-app/frontend lint",
     "preview": "npm run -w @rayfin-app/frontend preview",
-    "test": "npm run -w @rayfin-app/frontend test",
+    "test": "npm run functions:build && node --test scripts/terminal-research.test.mjs scripts/tender-research.test.mjs && npm run -w @rayfin-app/frontend test",
     "test:watch": "npm run -w @rayfin-app/frontend test:watch",
     "typecheck": "npm run -w @rayfin-app/shared build && node scripts/validate-functions.mjs && npm run -w @rayfin-app/functions build && tsc -b",
     "pack:add": "node scripts/scaffold.mjs",
@@ -37,6 +37,8 @@
   "devDependencies": {
     "@microsoft/rayfin-cli": "^2.1.0",
     "@microsoft/rayfin-guide": "^2.1.0",
+    "azure-functions-core-tools": "4.17.0",
+    "node": "24.12.0",
     "typescript": "~6.0.2"
   },
   "rayfinScriptBases": {
@@ -47,5 +49,9 @@
   "rayfinPacks": [
     "data-modeling",
     "functions"
-  ]
+  ],
+  "allowScripts": {
+    "azure-functions-core-tools@4.17.0": true,
+    "node@24.12.0": true
+  }
 }

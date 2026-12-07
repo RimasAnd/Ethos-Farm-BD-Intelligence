@@ -6,9 +6,14 @@
 //-----------------------------------------------------------------------
 
 import { Airport } from './Airport.js';
-import { ResearchRun } from './ResearchRun.js';
 import { Terminal } from './Terminal.js';
-import { TerminalProposal } from './TerminalProposal.js';
+import { TerminalResearchRun } from './TerminalResearchRun.js';
+import { CompanyKnowledgeEntry } from './CompanyKnowledgeEntry.js';
+import { TenderSearchRun } from './TenderSearchRun.js';
+import { TenderSearchStep } from './TenderSearchStep.js';
+import { TenderNotice } from './TenderNotice.js';
+import { TenderTracking } from './TenderTracking.js';
+import { TenderNote } from './TenderNote.js';
 import type { UniversalAppSchema } from '@rayfin-app/shared';
 
 /**
@@ -25,6 +30,12 @@ import type { UniversalAppSchema } from '@rayfin-app/shared';
  * refused at validation time. See the `data-modeling` skill.
  */
 export type { UniversalAppSchema };
-export { Airport, ResearchRun, Terminal, TerminalProposal };
+export {
+  Airport, Terminal, TerminalResearchRun, CompanyKnowledgeEntry, TenderSearchRun, TenderSearchStep, TenderNotice,
+  TenderTracking, TenderNote,
+};
 
-export const schema = [Airport, Terminal, ResearchRun, TerminalProposal];
+export const schema = [
+  Airport, Terminal, TerminalResearchRun, CompanyKnowledgeEntry, TenderSearchRun, TenderSearchStep, TenderNotice,
+  TenderTracking, TenderNote,
+];

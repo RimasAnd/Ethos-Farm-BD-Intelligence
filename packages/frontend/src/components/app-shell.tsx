@@ -1,69 +1,38 @@
 import {
   Activity,
   BookOpen,
-  Bot,
-  Briefcase,
-  Building2,
   FileSearch,
-  Globe,
   LayoutDashboard,
   Menu,
+  Moon,
   Plane,
-  Settings2,
-  Users,
+  Sun,
   type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
-import type { AppSection } from '@rayfin-app/shared';
+import { useAppTheme } from '../hooks/use-theme';
 
-const navigationGroups: {
-  label: string;
-  items: { id: AppSection; label: string; icon: LucideIcon }[];
-}[] = [
-  {
-    label: 'WORKSPACE',
-    items: [{ id: 'overview', label: 'Overview', icon: LayoutDashboard }],
-  },
-  {
-    label: 'INTELLIGENCE',
-    items: [
-      { id: 'tenders', label: 'Tenders & Procurement', icon: FileSearch },
-      { id: 'opportunities', label: 'Opportunities', icon: Briefcase },
-      { id: 'airports', label: 'Airport Intelligence', icon: Plane },
-      { id: 'developments', label: 'Developments', icon: Building2 },
-      { id: 'competitors', label: 'Competitor Intelligence', icon: Users },
-      { id: 'research', label: 'AI Research', icon: Bot },
-    ],
-  },
-  {
-    label: 'ADMINISTRATION',
-    items: [
-      { id: 'knowledge', label: 'Company Knowledge', icon: BookOpen },
-      { id: 'sources', label: 'Procurement Sources', icon: Globe },
-      { id: 'agents', label: 'Agent Management', icon: Settings2 },
-    ],
-  },
+export type AppPage = 'overview' | 'airports' | 'knowledge' | 'tenders';
+const navGroups: { label: string; items: { page: AppPage; label: string; icon: LucideIcon }[] }[] = [
+  { label: 'PIPELINE', items: [{ page: 'overview', label: 'Overview', icon: LayoutDashboard }, { page: 'tenders', label: 'Tenders', icon: FileSearch }] },
+  { label: 'DATABASE', items: [{ page: 'airports', label: 'Airports database', icon: Plane }, { page: 'knowledge', label: 'Company Knowledge', icon: BookOpen }] },
 ];
 
 export function AppShell({
-  activeSection,
   title,
   onNavigate,
+  page,
   children,
 }: {
-  activeSection: AppSection;
   title: string;
-  onNavigate: (section: AppSection) => void;
+  onNavigate: (page: AppPage) => void;
+  page: AppPage;
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  function navigate(section: AppSection) {
-    onNavigate(section);
-    setMobileOpen(false);
-  }
+  const { isDark, toggleTheme } = useAppTheme();
 
   return (
     <div
@@ -93,34 +62,24 @@ export function AppShell({
         </div>
 
         <nav className="primary-nav" aria-label="Primary navigation">
-          {navigationGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              {!collapsed && <p className="nav-group-label">{group.label}</p>}
-              {group.items.map(({ id, label, icon: Icon }) => (
-                <button
-                  aria-current={activeSection === id ? 'page' : undefined}
-                  aria-label={label}
-                  className={`nav-item${activeSection === id ? ' is-active' : ''}`}
-                  key={id}
-                  onClick={() => navigate(id)}
-                  title={collapsed ? label : undefined}
-                  type="button"
-                >
-                  <Icon aria-hidden="true" size={18} strokeWidth={1.8} />
-                  {!collapsed && <span>{label}</span>}
-                </button>
-              ))}
-            </div>
-          ))}
+          {navGroups.map(group => <div className="nav-group" key={group.label}>
+            {!collapsed && <p className="nav-group-label">{group.label}</p>}
+            {group.items.map(({ page: target, label, icon: Icon }) => <button
+              aria-current={page === target ? 'page' : undefined}
+              aria-label={label}
+              className={`nav-item${page === target ? ' is-active' : ''}`}
+              key={target}
+              onClick={() => { onNavigate(target); setMobileOpen(false); }}
+              title={collapsed ? label : undefined}
+              type="button"
+            >
+              <Icon aria-hidden="true" size={18} strokeWidth={1.8} />
+              {!collapsed && <span>{label}</span>}
+            </button>)}
+          </div>)}
         </nav>
 
         <div className="sidebar-footer">
-          {!collapsed && (
-            <div className="sidebar-status">
-              <span className="status-dot" />
-              <span>Monitoring not connected</span>
-            </div>
-          )}
           <button
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             className="collapse-button"
@@ -159,6 +118,14 @@ export function AppShell({
             </div>
           </div>
           <div className="topbar-meta">
+            <button
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex h-9 items-center justify-center rounded-lg border border-border bg-card px-300 text-foreground hover:bg-muted"
+              onClick={toggleTheme}
+              type="button"
+            >
+              {isDark ? <Sun aria-hidden="true" className="icon-size-200" /> : <Moon aria-hidden="true" className="icon-size-200" />}
+            </button>
             <span className="environment-label">
               <Activity aria-hidden="true" size={14} />
               UK DEV
@@ -174,7 +141,6 @@ export function AppShell({
 
         <footer className="app-footer">
           <span>Ethos Farm BD Intelligence</span>
-          <span>Demonstration environment - no live procurement data</span>
         </footer>
       </div>
     </div>

@@ -1,14 +1,17 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { tenderLeadKey } from '@rayfin-app/shared';
 import { AppNavigationContext } from '@/lib/navigation';
 import { TendersPage } from './tenders-page';
 
-const api = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), advance: vi.fn(), remove: vi.fn() }));
+const api = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), advance: vi.fn(), remove: vi.fn(), leads: vi.fn(), confirm: vi.fn(), dismiss: vi.fn(), restore: vi.fn() }));
 vi.mock('@/services/tenders.service', async importOriginal => ({
   runDeleteBlocker: (await importOriginal<typeof import('@/services/tenders.service')>()).runDeleteBlocker,
   loadTenderWorkspace: api.load, createTenderBatch: api.create, advanceTenderSearch: api.advance,
   loadTenderTracking: async () => new Map(), deleteTenderRun: api.remove,
+  loadTenderLeads: api.leads, confirmTenderLead: api.confirm, dismissTenderLead: api.dismiss, restoreTenderLead: api.restore,
 }));
+vi.mock('@/hooks/auth.context', () => ({ useAuth: () => ({ session: { user: { email: 'user@example.org' } } }) }));
 vi.mock('@/services/airport-database.service', () => ({
   errorText: (e: unknown) => e instanceof Error ? e.message : String(e),
   loadAirportDatabase: async () => Array.from({ length: 6 }, (_, index) => ({
@@ -25,7 +28,7 @@ const base = {
   step: 0, reportJson: '', errorMessage: '', requestedAt: '2026-12-07T10:00:00Z', report: null,
 };
 beforeEach(() => {
-  vi.resetAllMocks(); api.load.mockResolvedValue({ runs: [], notices: [] });
+  vi.resetAllMocks(); api.load.mockResolvedValue({ runs: [], notices: [] }); api.leads.mockResolvedValue(new Map());
 });
 describe('Tenders workspace', () => {
   it('combines airport filters and caps selection at five without starting paid work', async () => {
@@ -60,7 +63,7 @@ describe('Tenders workspace', () => {
     expect(api.advance).not.toHaveBeenCalled();
   });
   it('describes what the agent is doing in plain language and the final outcome', async () => {
-    const report = { notices: [], leads: [{}], sourcesChecked: [], limitations: [], summary: 'Synthetic saved report.' };
+    const report = { notices: [], leads: [{ title: 'Synthetic lead', reason: 'Synthetic reason.', sourceUrl: 'https://example.org/lead' }], sourcesChecked: [], limitations: [], summary: 'Synthetic saved report.' };
     api.load.mockResolvedValueOnce({ notices: [], runs: [{ ...base, status: 'queued' }] })
       .mockResolvedValueOnce({ notices: [], runs: [{ ...base, status: 'running' }] })
       .mockResolvedValue({ notices: [], runs: [{ ...base, status: 'partial', report }] });
@@ -101,11 +104,50 @@ describe('Tenders workspace', () => {
     const history = await screen.findByRole('region', { name: 'Tender run history' });
     expect(within(history).getByText('Synthetic test airport 0')).toBeVisible();
     fireEvent.click(within(history).getByRole('button', { name: 'Details' }));
-    expect(screen.getByRole('heading', { name: 'Needs verification (1)' })).toBeVisible();
-    expect(screen.getByText('Synthetic long summary.')).not.toBeVisible();
-    expect(screen.getByText('Synthetic missing deadline.')).not.toBeVisible();
-    fireEvent.click(screen.getByText('Synthetic notice requiring verification'));
-    expect(screen.getByRole('link', { name: 'Open source to verify' })).toHaveAttribute('href', 'https://example.org/test');
+    expect(within(history).getByRole('heading', { name: 'Needs verification (1)' })).toBeVisible();
+    expect(within(history).getByText('Synthetic long summary.')).not.toBeVisible();
+    expect(within(history).getByText('Synthetic missing deadline.')).not.toBeVisible();
+    fireEvent.click(within(history).getByText('Synthetic notice requiring verification'));
+    expect(within(history).getByRole('link', { name: 'Open source to verify' })).toHaveAttribute('href', 'https://example.org/test');
+  });
+  it('dismisses and restores a link, then confirms a tender with manually entered details', async () => {
+    const lead = { title: 'Synthetic possible tender', reason: 'Synthetic deadline unknown.', sourceUrl: 'https://example.org/lead' };
+    const sourceRun = { ...base, status: 'partial', report: { summary: 'S.', coverage: 'partial', notices: [], sourcesChecked: [], limitations: ['L.'], leads: [lead] } };
+    const key = tenderLeadKey('airport-0', lead.sourceUrl);
+    const decision = { id: 'lead-1', leadKey: key, airport_id: 'airport-0', iataCode: 'A00', airportName: 'Synthetic airport', sourceRunId: 'run',
+      title: lead.title, sourceUrl: lead.sourceUrl, reason: lead.reason, updatedAt: '2026-12-07T11:00:00Z', updatedBy: 'user@example.org' };
+    api.load.mockResolvedValue({ notices: [], runs: [sourceRun] });
+    api.dismiss.mockResolvedValue({ ...decision, status: 'dismissed', verificationRunId: '' });
+    api.restore.mockResolvedValue(undefined);
+    renderPage();
+    const leads = await screen.findByRole('region', { name: 'Links to review' });
+    fireEvent.click(within(leads).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(within(leads).getByRole('button', { name: 'Dismissed (1)' })).toBeVisible());
+    expect(api.dismiss).toHaveBeenCalledWith(expect.objectContaining({ key, title: lead.title }), 'user@example.org');
+    fireEvent.click(within(leads).getByRole('button', { name: 'Dismissed (1)' }));
+    fireEvent.click(within(leads).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(within(leads).getByRole('button', { name: 'To verify (1)' })).toBeVisible());
+
+    fireEvent.click(within(leads).getByRole('button', { name: 'To verify (1)' }));
+    fireEvent.click(within(leads).getByRole('button', { name: 'Confirm' }));
+    expect(api.confirm).not.toHaveBeenCalled();
+    fireEvent.change(within(leads).getByLabelText('Tender title'), { target: { value: lead.title } });
+    fireEvent.change(within(leads).getByLabelText('Buyer'), { target: { value: 'Synthetic buyer' } });
+    fireEvent.change(within(leads).getByLabelText('Official notice URL'), { target: { value: 'https://example.org/official-notice' } });
+    fireEvent.change(within(leads).getByLabelText('Stage'), { target: { value: 'open' } });
+    fireEvent.change(within(leads).getByLabelText('Procurement scope'), { target: { value: 'airport-wide' } });
+    const detail = { kind: 'manual', leadKey: key, title: lead.title, buyer: 'Synthetic buyer', sourceUrl: 'https://example.org/official-notice',
+      stage: 'open', submissionDeadline: null, scope: 'airport-wide', terminalIds: [], confirmedBy: 'user@example.org' };
+    api.confirm.mockResolvedValue(undefined);
+    api.load.mockResolvedValue({ notices: [{
+      id: 'notice', airport_id: 'airport-0', airportName: 'Synthetic airport', iataCode: 'A00',
+      title: lead.title, buyer: detail.buyer, reference: '', sourceUrl: detail.sourceUrl, stage: 'open', scope: 'airport-wide',
+      submissionDeadline: '', relevanceScore: null, noticeKey: 'notice-key', lastCheckedAt: base.requestedAt, detail,
+    }], runs: [sourceRun] });
+    fireEvent.click(within(leads).getByRole('button', { name: 'Save confirmed tender' }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledWith(expect.objectContaining({ key, runId: 'run' }), detail));
+    await waitFor(() => expect(within(leads).getByRole('button', { name: 'Confirmed (1)' })).toBeVisible());
+    expect(api.advance).not.toHaveBeenCalled();
   });
   it('deletes a finished search after confirmation but blocks searches that hold a saved tender', async () => {
     api.remove.mockResolvedValue(undefined);

@@ -45,8 +45,8 @@ export function OverviewPage({ onSearch }: { onSearch(): void }) {
       const s = data.tracking.get(row.noticeKey)?.status ?? 'new';
       return statusFilter === 'all' || (statusFilter === 'active' ? !closed.includes(s) : s === statusFilter);
     }).sort((a, b) => sort === 'fit'
-      ? b.relevanceScore - a.relevanceScore
-      : (a.submissionDeadline ?? '9999').localeCompare(b.submissionDeadline ?? '9999') || b.relevanceScore - a.relevanceScore);
+      ? (b.relevanceScore ?? -1) - (a.relevanceScore ?? -1)
+      : (a.submissionDeadline || '9999').localeCompare(b.submissionDeadline || '9999') || (b.relevanceScore ?? -1) - (a.relevanceScore ?? -1));
   }, [data, available, includePast, statusFilter, sort]);
 
   if (error) return <div role="alert" className="grid justify-items-start gap-300"><p>{error}</p>
@@ -54,7 +54,7 @@ export function OverviewPage({ onSearch }: { onSearch(): void }) {
   if (!data) return <p role="status">Loading overview…</p>;
 
   const closingSoon = available.filter(row => row.submissionDeadline && daysUntil(row.submissionDeadline) <= 30).length;
-  const highFit = available.filter(row => row.relevanceScore >= 70).length;
+  const highFit = available.filter(row => row.relevanceScore !== null && row.relevanceScore >= 70).length;
   const pursuing = data.notices.filter(row => ['pursuing', 'bid-submitted'].includes(statusOf(row))).length;
   const lastRun = data.runs.find(run => run.status !== 'queued');
   const counts = new Map(tenderPursuitStatuses.map(s => [s, data.notices.filter(row => statusOf(row) === s).length]));

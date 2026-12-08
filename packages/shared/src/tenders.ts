@@ -57,13 +57,35 @@ export interface TenderNotice {
   exclusionConcerns: string;
   eligibilityUnknowns: string;
 }
+export interface ManualTenderNotice {
+  kind: 'manual';
+  leadKey: string;
+  title: string;
+  buyer: string;
+  sourceUrl: string;
+  stage: 'open' | 'upcoming';
+  submissionDeadline: string | null;
+  scope: 'terminal' | 'airport-wide';
+  terminalIds: string[];
+  confirmedBy: string;
+}
+export function isManualTender(detail: TenderNotice | ManualTenderNotice): detail is ManualTenderNotice {
+  return 'kind' in detail && detail.kind === 'manual';
+}
+export interface TenderLeadEvidence {
+  buyer: string;
+  procurementScope: string;
+  sourceQuote: string;
+  status: 'open' | 'upcoming' | 'unknown' | 'closed' | 'awarded';
+  submissionDeadline: string | null;
+}
 export interface TenderSearchReport {
   iataCode: string;
   summary: string;
   coverage: 'searched' | 'partial' | 'blocked';
   sourcesChecked: { title: string; url: string; outcome: 'read' | 'blocked' | 'no-notices' }[];
   notices: TenderNotice[];
-  leads: { title: string; reason: string; sourceUrl: string }[];
+  leads: { title: string; reason: string; sourceUrl: string; evidence?: TenderLeadEvidence }[];
   limitations: string[];
 }
 export interface TenderNoticeRecord {
@@ -84,7 +106,7 @@ export interface TenderNoticeRecord {
   submissionDeadline: string;
   contractStartDate: string;
   contractEndDate: string;
-  relevanceScore: number;
+  relevanceScore: number | null;
   firstSeenAt: string;
   lastCheckedAt: string;
   lastRunId: string;
@@ -114,6 +136,42 @@ export interface TenderNoteRecord {
   createdAt: string;
 }
 export const MAX_TENDER_NOTE_LENGTH = 4000;
+/** Stored lead decisions. Confirmed or unconfirmed outcomes are derived from the linked verification run. */
+export type TenderLeadStatus = 'dismissed' | 'verifying';
+export interface TenderLeadRecord {
+  id: string;
+  leadKey: string;
+  airport_id: string;
+  iataCode: string;
+  airportName: string;
+  sourceRunId: string;
+  title: string;
+  sourceUrl: string;
+  reason: string;
+  status: TenderLeadStatus;
+  verificationRunId: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+export const tenderLeadFields = [
+  'id', 'leadKey', 'airport_id', 'iataCode', 'airportName', 'sourceRunId', 'title', 'sourceUrl', 'reason',
+  'status', 'verificationRunId', 'updatedAt', 'updatedBy',
+] as const;
+export const MAX_LEAD_VERIFICATION_SEARCHES = 8;
+export type VerifyTenderLeadResult = { ok: true; runId: string } | TenderFailure;
+/** Same lead across searches at one airport: airport id plus a 64-bit hash of the normalized source URL. */
+export function tenderLeadKey(airportId: string, sourceUrl: string): string {
+  const url = tenderUrl(sourceUrl);
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < url.length; i++) {
+    const code = url.charCodeAt(i);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `${airportId}:${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
 export type TenderFailure = { ok: false; message: string };
 export type CreateTenderBatchResult = { ok: true; runIds: string[] } | TenderFailure;
 export type AdvanceTenderSearchResult = { ok: true; runId: string; state: 'running' | 'finished' } | TenderFailure;
@@ -177,6 +235,21 @@ function ids(value: unknown, max = 100): string[] {
     if (!uuidPattern.test(id)) throw new TenderReportError('A tender references an invalid saved record.');
     return id;
   }))];
+}
+export function parseManualTenderNotice(value: unknown): ManualTenderNotice {
+  const notice = object(value);
+  if (notice.kind !== 'manual') throw new TenderReportError('Invalid manual tender record.');
+  const scope = choice(notice.scope, ['terminal', 'airport-wide']);
+  const terminalIds = ids(notice.terminalIds);
+  if ((scope === 'terminal' && !terminalIds.length) || (scope === 'airport-wide' && terminalIds.length)) {
+    throw new TenderReportError('Choose the correct airport or terminal scope.');
+  }
+  return {
+    kind: 'manual', leadKey: text(notice.leadKey, 64), title: text(notice.title, 250),
+    buyer: text(notice.buyer, 250), sourceUrl: tenderUrl(notice.sourceUrl),
+    stage: choice(notice.stage, ['open', 'upcoming']), submissionDeadline: date(notice.submissionDeadline),
+    scope, terminalIds, confirmedBy: text(notice.confirmedBy, 320),
+  };
 }
 export function parseTenderBatch(raw: string): TenderBatchInput {
   if (typeof raw !== 'string' || raw.length > 10_000) throw new TenderReportError('The selected scope is too large.');
@@ -252,7 +325,16 @@ export function parseTenderReport(raw: string, expected: {
     notices,
     leads: list(value.leads, 8, item => {
       const lead = object(item);
-      return { title: text(lead.title, 250), reason: text(lead.reason, 1000), sourceUrl: tenderUrl(lead.sourceUrl) };
+      const evidence = lead.evidence === undefined ? undefined : object(lead.evidence);
+      return {
+        title: text(lead.title, 250), reason: text(lead.reason, 1000), sourceUrl: tenderUrl(lead.sourceUrl),
+        ...(evidence ? { evidence: {
+          buyer: text(evidence.buyer, 250), procurementScope: text(evidence.procurementScope, 800),
+          sourceQuote: text(evidence.sourceQuote, 800),
+          status: choice(evidence.status, ['open', 'upcoming', 'unknown', 'closed', 'awarded']),
+          submissionDeadline: date(evidence.submissionDeadline),
+        } } : {}),
+      };
     }),
     limitations: list(value.limitations, 10, item => text(item, 1000)),
   };

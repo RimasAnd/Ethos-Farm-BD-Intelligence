@@ -1,13 +1,14 @@
 import {
-  decodeResearchReport, MAX_TENDER_NOTE_LENGTH, parseTenderBatch, parseTenderReport, tenderNoticeFields, tenderPursuitStatuses, tenderRunFields,
-  type TenderBatchInput, type TenderNotice, type TenderNoticeRecord, type TenderNoteRecord, type TenderPursuitStatus,
+  decodeResearchReport, MAX_TENDER_NOTE_LENGTH, parseManualTenderNotice, parseTenderBatch, parseTenderReport, tenderLeadFields, tenderNoticeFields, tenderPursuitStatuses, tenderRunFields,
+  type ManualTenderNotice, type TenderBatchInput, type TenderLeadRecord, type TenderLeadStatus, type TenderNotice, type TenderNoticeRecord, type TenderNoteRecord, type TenderPursuitStatus,
   type TenderSearchReport, type TenderSearchRunRecord, type TenderTrackingRecord,
 } from '@rayfin-app/shared';
 import { getRayfinClient } from '@/lib/rayfin-client';
 import type { AirportActivity } from '@/lib/airport-database';
+import type { LeadCandidate } from '@/lib/tender-leads';
 
 export interface SavedTenderRun extends TenderSearchRunRecord { report: TenderSearchReport | null }
-export interface SavedTenderNotice extends TenderNoticeRecord { detail: TenderNotice }
+export interface SavedTenderNotice extends TenderNoticeRecord { detail: TenderNotice | ManualTenderNotice }
 interface Paged<T> {
   first(size: number): {
     executePaginated(): Promise<{ items: T[]; hasNextPage: boolean; endCursor?: string | null }>;
@@ -56,6 +57,10 @@ export async function loadTenderWorkspace(airportId?: string): Promise<{ runs: S
       const run = runs.find(item => item.id === row.lastRunId);
       if (!run) throw new Error('A saved tender is missing its assessment run. Refresh or ask an administrator to inspect its history.');
       const value: unknown = JSON.parse(row.detailJson + row.detailPart02 + row.detailPart03);
+      if (value && typeof value === 'object' && 'kind' in value && value.kind === 'manual') {
+        const detail = parseManualTenderNotice(value);
+        return { ...row, firstSeenAt: new Date(row.firstSeenAt).toISOString(), lastCheckedAt: new Date(row.lastCheckedAt).toISOString(), detail };
+      }
       const report = parseTenderReport(JSON.stringify({
         iataCode: row.iataCode, summary: 'Saved procurement assessment.', coverage: 'searched',
         sourcesChecked: [{ title: row.title, url: row.sourceUrl, outcome: 'read' }],
@@ -73,6 +78,54 @@ export async function createTenderBatch(input: TenderBatchInput): Promise<string
 export async function advanceTenderSearch(runId: string): Promise<void> {
   const result = await (await getRayfinClient()).functions.advanceTenderSearch.invoke({ runId });
   if (!result.ok) throw new Error(result.message);
+}
+
+type LeadSnapshot = Pick<LeadCandidate, 'key' | 'airportId' | 'iataCode' | 'airportName' | 'runId' | 'title' | 'reason' | 'sourceUrl'>;
+const leadRow = (row: Dated<TenderLeadRecord, 'updatedAt'>): TenderLeadRecord => ({ ...row, updatedAt: new Date(row.updatedAt).toISOString() });
+export async function loadTenderLeads(): Promise<Map<string, TenderLeadRecord>> {
+  const client = await getRayfinClient();
+  const rows = await readAll(client.data.TenderLead.select([...tenderLeadFields]).orderBy({ leadKey: 'asc' }));
+  return new Map(rows.map(row => [row.leadKey, leadRow(row)]));
+}
+async function saveLeadDecision(lead: LeadSnapshot, status: TenderLeadStatus, updatedBy: string): Promise<TenderLeadRecord> {
+  const table = (await getRayfinClient()).data.TenderLead;
+  const fields = {
+    airport_id: lead.airportId, iataCode: lead.iataCode, airportName: lead.airportName.slice(0, 200), sourceRunId: lead.runId,
+    title: lead.title.slice(0, 250), sourceUrl: lead.sourceUrl, reason: lead.reason.slice(0, 1000), status,
+    updatedAt: new Date().toISOString(), updatedBy: updatedBy.slice(0, 320),
+  };
+  const existing = await table.select([...tenderLeadFields]).where({ leadKey: { eq: lead.key } }).findFirst();
+  if (existing) return leadRow({ ...existing, ...(await table.update({ id: existing.id }, fields)), ...fields });
+  return leadRow(await table.create({ id: crypto.randomUUID(), leadKey: lead.key, verificationRunId: '', ...fields }));
+}
+export function dismissTenderLead(lead: LeadSnapshot, user: string): Promise<TenderLeadRecord> {
+  return saveLeadDecision(lead, 'dismissed', user);
+}
+/** Restoring removes the decision, so the lead returns to the verification queue. */
+export async function restoreTenderLead(decision: TenderLeadRecord): Promise<void> {
+  await (await getRayfinClient()).data.TenderLead.delete({ id: decision.id });
+}
+export async function confirmTenderLead(lead: LeadSnapshot, input: ManualTenderNotice): Promise<void> {
+  const detail = parseManualTenderNotice(input);
+  if (detail.leadKey !== lead.key) throw new Error('This confirmation belongs to another lead.');
+  if (detail.submissionDeadline && detail.submissionDeadline < new Date().toISOString().slice(0, 10)) {
+    throw new Error('The submission deadline has passed; this cannot be saved as an open or upcoming tender.');
+  }
+  const table = (await getRayfinClient()).data.TenderNotice;
+  const existing = await table.select(['id']).where({ airport_id: { eq: lead.airportId }, sourceUrl: { eq: detail.sourceUrl } }).findFirst();
+  if (existing) throw new Error('This notice is already in the procurement register.');
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${lead.airportId}|${detail.sourceUrl}`));
+  const noticeKey = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  const now = new Date().toISOString();
+  const json = JSON.stringify(detail);
+  await table.create({
+    id: crypto.randomUUID(), noticeKey, airport_id: lead.airportId, airportName: lead.airportName,
+    iataCode: lead.iataCode, title: detail.title, buyer: detail.buyer, reference: '', stage: detail.stage,
+    scope: detail.scope, terminalIdsJson: JSON.stringify(detail.terminalIds), verticalsJson: '[]',
+    sourceUrl: detail.sourceUrl, publishedDate: '', submissionDeadline: detail.submissionDeadline ?? '',
+    contractStartDate: '', contractEndDate: '', relevanceScore: null, firstSeenAt: now, lastCheckedAt: now,
+    lastRunId: lead.runId, detailJson: json.slice(0, 4000), detailPart02: json.slice(4000, 8000), detailPart03: json.slice(8000, 12000),
+  });
 }
 
 const trackingFields = ['id', 'noticeKey', 'status', 'updatedAt', 'updatedBy'] as const;

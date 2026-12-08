@@ -29,7 +29,7 @@ export function TenderResults({ notices, tracking, onOpen, pageSize = 10 }: {
             onClick={() => onOpen(row)}>{row.title}</button><p className="mt-100 text-muted-foreground">{row.buyer}</p></td>
           <td className="p-300">{row.airportName}<p className="text-muted-foreground">{row.iataCode} · {row.scope === 'airport-wide' ? 'Airport-wide' : 'Named terminals'}</p></td>
           <td className="p-300 whitespace-nowrap">{procurementDate(row.submissionDeadline)}<p className="text-muted-foreground">{deadlineHint(row.submissionDeadline) || (row.stage === 'upcoming' ? 'Upcoming' : '')}</p></td>
-          <td className="p-300"><span className={`rounded-sm px-200 py-100-nudge font-numeric font-semibold ${fitTone(row.relevanceScore)}`}>{row.relevanceScore}%</span></td>
+          <td className="p-300">{row.relevanceScore === null ? <span className="text-muted-foreground">Not assessed</span> : <span className={`rounded-sm px-200 py-100-nudge font-numeric font-semibold ${fitTone(row.relevanceScore)}`}>{row.relevanceScore}%</span>}</td>
           <td className="p-300"><TenderStatusBadge tracking={tracking.get(row.noticeKey)} /></td>
           <td className="p-300 whitespace-nowrap text-muted-foreground">{researchDate(row.lastCheckedAt)}</td>
         </tr>)}</tbody>

@@ -22,7 +22,7 @@ export class TenderNotice {
   @text({ max: 10 }) submissionDeadline!: string;
   @text({ max: 10 }) contractStartDate!: string;
   @text({ max: 10 }) contractEndDate!: string;
-  @int() relevanceScore!: number;
+  @int({ optional: true }) relevanceScore?: number;
   @date() firstSeenAt!: Date;
   @date() lastCheckedAt!: Date;
   @uuid() lastRunId!: string;

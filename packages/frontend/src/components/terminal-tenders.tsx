@@ -18,7 +18,7 @@ export function TerminalTenders({ airportId, terminalId }: { airportId: string; 
     Promise.all([loadTenderWorkspace(airportId), loadTenderTracking()]).then(([result, statuses]) => {
       if (!active) return;
       setNotices(result.notices.filter(row => row.scope === 'airport-wide' || row.detail.terminalIds.includes(terminalId))
-        .sort((a, b) => b.relevanceScore - a.relevanceScore));
+        .sort((a, b) => (b.relevanceScore ?? -1) - (a.relevanceScore ?? -1)));
       setTracking(statuses);
       setStatus('ready');
     }, (reason: unknown) => { if (active) { setError(errorText(reason)); setStatus('error'); } });

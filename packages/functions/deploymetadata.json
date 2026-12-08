@@ -94,6 +94,52 @@
       "capabilities": []
     },
     {
+      "name": "verifyTenderLead",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "verifyTenderLead"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_AzureAI",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "AzureAI"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<VerifyTenderLeadResult>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "FoundryContext",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "leadId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func('verifyTenderLead',\r\n  async (ctx: FoundryContext, leadId: string): Promise<VerifyTenderLeadResult> => verifyTenderLead(ctx, leadId), [])",
+      "capabilities": []
+    },
+    {
       "name": "startTerminalResearch",
       "scriptFile": "src\\function_app.ts",
       "bindings": [

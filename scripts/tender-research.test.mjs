@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
-import { advanceTenderSearch, noticeIdentity } from '../packages/functions/dist/tender-research.js';
+import { advanceTenderSearch, noticeIdentity, qualifyTenderLeads } from '../packages/functions/dist/tender-research.js';
+import { decodeResearchReport, parseTenderReport } from '../packages/shared/dist/index.js';
 
 afterEach(() => mock.restoreAll());
 
@@ -23,7 +24,7 @@ function response(searches, previousId) {
     output: [...Array.from({ length: searches }, () => ({ type: 'web_search_call' })),
       { type: 'message', content: [{ type: 'output_text', text: 'Planning only, no report yet.' }] }] };
 }
-async function retry({ searches, step = 0, earlier = 0, claimExists = false }) {
+async function retry({ searches, step = 0, earlier = 0, claimExists = false, verificationLead = null }) {
   const requests = [];
   const run = { id: runId, airport_id: airportId, batchId: runId, iataCode: 'LHR',
     requestedAt: new Date().toISOString(), status: 'running', responseId, step, agentVersion: '1',
@@ -32,6 +33,7 @@ async function retry({ searches, step = 0, earlier = 0, claimExists = false }) {
   const query = value => ({ where() { return this; }, async findFirst() { return value; } });
   const ctx = { Tokens: { AzureAI: 'synthetic-test-token' }, getDataClient: () => ({
     TenderSearchRun: { select: () => query(run), update: async () => ({}) },
+    TenderLead: { select: () => query(verificationLead) },
     TenderSearchStep: {
       select: () => query(claimExists ? { id: 'step', responseId: '', createdAt: new Date().toISOString() } : null),
       create: async input => input, update: async () => ({}),
@@ -53,6 +55,13 @@ test('an exhausted tender search budget only permits formatting retrieved eviden
   assert.equal(requests[0].tool_choice, 'none');
   assert.equal(requests[0].max_tool_calls, undefined);
   assert.equal(requests[0].max_output_tokens, 24000);
+});
+test('a lead verification continuation respects its smaller search budget', async () => {
+  const requests = await retry({ searches: 3, earlier: 4, step: 1, verificationLead: { title: 'Synthetic lead' } });
+  assert.equal(requests[0].max_tool_calls, 1);
+  const exhausted = await retry({ searches: 4, earlier: 4, step: 1, verificationLead: { title: 'Synthetic lead' } });
+  assert.equal(exhausted[0].tool_choice, 'none');
+  assert.equal(exhausted[0].max_tool_calls, undefined);
 });
 test('an already claimed provider submission is not sent again by another checker', async () => {
   assert.equal((await retry({ searches: 1, claimExists: true })).length, 0);
@@ -112,10 +121,10 @@ async function officialRun(report, { status, endDate } = {}) {
     requestedAt: new Date().toISOString(), status: 'running', responseId, step: 0, agentVersion: '1',
     verticalsJson: '["people"]', terminalIdsJson: JSON.stringify([terminalId]),
     criteriaJson: JSON.stringify([{ id: knowledgeId }]), reportJson: '' };
-  const posts = [], creates = [], stepCreates = [];
+  const posts = [], creates = [], stepCreates = [], updates = [];
   const query = value => ({ where() { return this; }, async findFirst() { return value; } });
   const ctx = { Tokens: { AzureAI: 'synthetic-test-token' }, getDataClient: () => ({
-    TenderSearchRun: { select: () => query(run), update: async () => ({}) },
+    TenderSearchRun: { select: () => query(run), update: async (_key, patch) => updates.push(patch) },
     TenderSearchStep: { select: () => query(null), create: async input => { stepCreates.push(input); return input; }, update: async () => ({}) },
     TenderNotice: { select: () => query(null), create: async input => creates.push(input) },
   }) };
@@ -126,7 +135,7 @@ async function officialRun(report, { status, endDate } = {}) {
       output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(report), annotations: [] }] }] });
   });
   const result = await advanceTenderSearch(ctx, runId);
-  return { result, posts, creates, stepCreates };
+  return { result, posts, creates, stepCreates, updates };
 }
 const officialNotice = {
   title: 'Agent title', buyer: 'Agent buyer', reference: '', summary: 'Synthetic test data, not a real tender.', stage: 'open',
@@ -160,11 +169,14 @@ test('a Find a Tender notice is saved with official dates without a provider cit
   assert.equal(creates[0].publishedDate, '2026-01-06');
   assert.equal(creates[0].submissionDeadline, '2099-01-08');
 });
-test('a closed official record is kept as a lead rather than saved as a tender', async () => {
-  const { result, posts, creates } = await officialRun(officialReport([officialNotice]), { status: 'complete' });
+test('a closed official record is excluded from tenders and leads', async () => {
+  const { result, posts, creates, updates } = await officialRun(officialReport([officialNotice]), { status: 'complete' });
   assert.equal(result.state, 'finished');
   assert.equal(posts.length, 0);
   assert.equal(creates.length, 0);
+  const saved = JSON.parse(decodeResearchReport(updates[0]));
+  assert.equal(saved.leads.length, 0);
+  assert.match(saved.limitations[0], /excluded/);
 });
 
 async function advanceWith(providerBody, extraGet = () => null, { step = 1, steps = {} } = {}) {
@@ -175,6 +187,7 @@ async function advanceWith(providerBody, extraGet = () => null, { step = 1, step
   const posts = [], stepCreates = [], updates = [];
   const ctx = { Tokens: { AzureAI: 'synthetic-test-token' }, getDataClient: () => ({
     TenderSearchRun: { select: () => ({ where() { return this; }, async findFirst() { return run; } }), update: async (_k, patch) => updates.push(patch) },
+    TenderLead: { select: () => ({ where() { return this; }, async findFirst() { return null; } }) },
     TenderSearchStep: {
       select: () => { let key; return { where(filter) { key = filter.operationKey.eq; return this; }, async findFirst() { return steps[key] ?? null; } }; },
       create: async input => { stepCreates.push(input); return input; }, update: async () => ({}),
@@ -198,6 +211,62 @@ test('a correction step receives official records for Find a Tender notices the 
   assert.match(posts[0].input, /official UK Find a Tender records/);
   assert.match(posts[0].input, /"submissionDeadline":"2099-01-08"/);
   assert.ok(stepCreates.some(step => step.operationKey === `${runId}:official:2`));
+});
+test('only specific, current prospects with cited readable public evidence survive qualification', () => {
+  const url = 'https://example.org/synthetic-public-reference';
+  const evidence = { buyer: 'Synthetic airport buyer', procurementScope: 'Passenger service training',
+    sourceQuote: 'Synthetic reference to a specific procurement.', status: 'unknown', submissionDeadline: null };
+  const lead = { title: 'Synthetic passenger training procurement', reason: 'Potential fit; portal documents require login.', sourceUrl: url, evidence };
+  const report = { iataCode: 'XXX', summary: 'Synthetic report.', coverage: 'searched',
+    sourcesChecked: [{ title: 'Public reference', url, outcome: 'read' },
+      { title: 'Buying plan', url: 'https://example.org/buying-plan', outcome: 'read' }],
+    notices: [], leads: [
+      lead,
+      { title: 'Buying plan', reason: 'Check the site.', sourceUrl: 'https://example.org/buying-plan' },
+      { ...lead, title: 'Closed', evidence: { ...evidence, status: 'closed' } },
+      { ...lead, title: 'Awarded', evidence: { ...evidence, status: 'awarded' } },
+      { ...lead, title: 'Past deadline', evidence: { ...evidence, submissionDeadline: '2020-01-01' } },
+      { ...lead, title: 'Uncited', sourceUrl: 'https://example.org/uncited' },
+    ], limitations: [] };
+  const parsed = parseTenderReport(JSON.stringify(report), { iataCode: 'XXX', terminalIds: [terminalId],
+    verticals: ['people'], knowledgeIds: [knowledgeId], asOf: '2026-01-01T00:00:00Z' });
+  const filtered = qualifyTenderLeads(parsed, new Set([url, 'https://example.org/buying-plan']), new Map(), '2026-01-01');
+  assert.deepEqual(filtered.leads, [lead]);
+  assert.equal(filtered.sourcesChecked.length, 2);
+  assert.match(filtered.limitations[0], /5 potential leads were excluded/);
+  assert.equal(qualifyTenderLeads({ ...parsed, leads: [lead], sourcesChecked: [{ title: 'Blocked', url, outcome: 'blocked' }] },
+    new Set([url]), new Map(), '2026-01-01').leads.length, 0);
+});
+test('a specific public reference survives the search flow while a generic portal remains only a checked source', async () => {
+  const publicUrl = 'https://example.org/synthetic-specific-procurement';
+  const portalUrl = 'https://example.org/synthetic-buying-plan';
+  const report = { iataCode: 'XXX', summary: 'Synthetic report.', coverage: 'searched',
+    sourcesChecked: [{ title: 'Public reference', url: publicUrl, outcome: 'read' },
+      { title: 'Buying plan', url: portalUrl, outcome: 'read' }], notices: [], limitations: [],
+    leads: [{ title: 'Synthetic procurement', reason: 'Potential service match; full documents require login.', sourceUrl: publicUrl,
+      evidence: { buyer: 'Synthetic buyer', procurementScope: 'Passenger service training',
+        sourceQuote: 'Synthetic specific procurement.', status: 'unknown', submissionDeadline: null } },
+    { title: 'Generic buying plan', reason: 'Check the website.', sourceUrl: portalUrl }] };
+  const body = { agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' }, status: 'completed',
+    output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text',
+      text: JSON.stringify(report), annotations: [{ type: 'url_citation', url: publicUrl }, { type: 'url_citation', url: portalUrl }] }] }] };
+  const { result, updates } = await advanceWith(body, () => null, { step: 0 });
+  assert.equal(result.state, 'finished');
+  const saved = JSON.parse(decodeResearchReport(updates[0]));
+  assert.equal(saved.leads.length, 1);
+  assert.equal(saved.leads[0].sourceUrl, publicUrl);
+  assert.equal(saved.sourcesChecked.length, 2);
+  assert.match(saved.limitations[0], /1 potential lead was excluded/);
+});
+test('official closed records cannot survive as leads even when public evidence was cited', () => {
+  const lead = { title: 'Synthetic tender', reason: 'A specific notice.', sourceUrl: officialUrl,
+    evidence: { buyer: 'Synthetic buyer', procurementScope: 'Training', sourceQuote: 'Synthetic.',
+      status: 'unknown', submissionDeadline: null } };
+  const report = { iataCode: 'XXX', summary: 'Synthetic report.', coverage: 'searched',
+    sourcesChecked: [{ title: 'Official notice', url: officialUrl, outcome: 'read' }], notices: [], leads: [lead], limitations: [] };
+  const official = { noticeId: '123456-2099', status: 'complete', publishedDate: '2026-01-01', submissionDeadline: null };
+  assert.equal(qualifyTenderLeads(report, new Set([officialUrl]),
+    new Map([['123456-2099', { ok: true, tender: official }]]), '2026-01-02').leads.length, 0);
 });
 test('a rate-limited provider response is resent after the quota window, at most three times', async () => {
   const failed = (secondsAgo) => ({ agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' }, status: 'failed',

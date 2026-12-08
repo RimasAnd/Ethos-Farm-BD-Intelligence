@@ -10,9 +10,6 @@ import type { TerminalSelection } from './lib/airport-database';
 
 import './app.css';
 
-const titles: Record<AppPage, string> = {
-  overview: 'Overview', airports: 'Airports database', knowledge: 'Company Knowledge', tenders: 'Tenders',
-};
 const backLabels: Record<AppPage, string> = {
   overview: 'Back to overview', airports: 'Back to terminal', knowledge: 'Back to Company Knowledge', tenders: 'Back to tenders',
 };
@@ -33,7 +30,7 @@ function App() {
 
   return (
     <AppNavigationContext.Provider value={navigation}>
-      <AppShell onNavigate={go} page={page} title={tenderId ? 'Tender' : titles[page]}>
+      <AppShell onNavigate={go} page={page}>
         {tenderId ? <TenderPage key={tenderId} noticeId={tenderId} backLabel={backLabels[page]} onBack={() => setTenderId(null)} />
           : page === 'overview' ? <OverviewPage onSearch={() => go('tenders')} />
           : page === 'knowledge' ? <CompanyKnowledgePage />

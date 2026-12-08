@@ -11,7 +11,7 @@ const profiles = [
     keywords: 'Customer experience strategy\nEmployee experience\nService standards\nCustomer journey mapping\nMystery shopping\nVoice of the customer\nCX benchmarking',
     caseTitle: 'Westfield: CX strategy and service standards',
     caseSlug: 'elevating-customer-experience-standards-to-new-heights',
-    caseDetails: 'Ethos Farm describes co-creating a CX strategy and roadmap, service standards and operating procedures for Westfield London and Westfield Stratford City, alongside guest services, employee experience, training and technology. Website-reported experience; not evidence of eligibility for a new bid.',
+    caseDetails: 'EF describes co-creating a CX strategy and roadmap, service standards and operating procedures for Westfield London and Westfield Stratford City, alongside guest services, employee experience, training and technology. Website-reported experience; not evidence of eligibility for a new bid.',
   },
   {
     vertical: 'learning', slug: 'learning',
@@ -19,7 +19,7 @@ const profiles = [
     keywords: 'Customer service training\nLeadership development\nBespoke learning\nLearning management system\nE-learning\nTrain the trainer\nImmersive learning',
     caseTitle: 'V&A: visitor experience standards and learning',
     caseSlug: 'creating-visitor-experience-standards',
-    caseDetails: 'Ethos Farm reports co-creating visitor experience standards with V&A colleagues, partners and volunteers, designing interactive front-line training, delivering train-the-trainer sessions and service-standard champion training. Website-reported experience; current delivery scope requires confirmation.',
+    caseDetails: 'EF reports co-creating visitor experience standards with V&A colleagues, partners and volunteers, designing interactive front-line training, delivering train-the-trainer sessions and service-standard champion training. Website-reported experience; current delivery scope requires confirmation.',
   },
   {
     vertical: 'innovation', slug: 'innovation-data-insights',
@@ -27,7 +27,7 @@ const profiles = [
     keywords: 'Customer sentiment analysis\nCX analytics\nCustomer feedback surveys\nGuest satisfaction\nData integration\nBusiness intelligence dashboards\nGuest services software',
     caseTitle: 'LaGuardia Terminal B: data intelligence',
     caseSlug: 'optimising-data-for-actionable-insights',
-    caseDetails: 'Ethos Farm describes a data intelligence programme for LaGuardia Gateway Partners at Terminal B, including customer feedback surveys, integrated BI analysis, mystery and CX performance audits, tailored reporting and third-party data integration. This case is specific to Terminal B, not every LaGuardia terminal.',
+    caseDetails: 'EF describes a data intelligence programme for LaGuardia Gateway Partners at Terminal B, including customer feedback surveys, integrated BI analysis, mystery and CX performance audits, tailored reporting and third-party data integration. This case is specific to Terminal B, not every LaGuardia terminal.',
   },
   {
     vertical: 'people', slug: 'people-solutions',

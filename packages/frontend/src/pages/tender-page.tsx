@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, ExternalLink, Trash2 } from 'lucide-react';
 import {
-  knowledgeVerticals, MAX_TENDER_NOTE_LENGTH, tenderPursuitLabels, tenderPursuitStatuses,
+  isManualTender, knowledgeVerticals, MAX_TENDER_NOTE_LENGTH, tenderPursuitLabels, tenderPursuitStatuses,
   type TenderNoteRecord, type TenderPursuitStatus, type TenderTrackingRecord,
 } from '@rayfin-app/shared';
 import { useAuth } from '@/hooks/auth.context';
@@ -55,6 +55,7 @@ export function TenderPage({ noticeId, onBack, backLabel }: { noticeId: string; 
 
   const { notice, airport, tracking, notes } = data;
   const n = notice.detail;
+  const manual = isManualTender(n);
   const current = tracking?.status ?? 'new';
   const terminals = airport?.terminals.filter(t => notice.scope === 'airport-wide' || n.terminalIds.includes(t.id)) ?? [];
   async function changeStatus(next: TenderPursuitStatus) {
@@ -95,7 +96,7 @@ export function TenderPage({ noticeId, onBack, backLabel }: { noticeId: string; 
         </div>
         <div className="flex flex-wrap items-end gap-300">
           <div className="grid justify-items-center gap-100"><span className="text-200 text-muted-foreground">AI fit</span>
-            <span className={`rounded-md px-300 py-100 font-numeric text-500 font-semibold ${fitTone(notice.relevanceScore)}`}>{notice.relevanceScore}%</span></div>
+            {notice.relevanceScore === null ? <span>Not assessed</span> : <span className={`rounded-md px-300 py-100 font-numeric text-500 font-semibold ${fitTone(notice.relevanceScore)}`}>{notice.relevanceScore}%</span>}</div>
           <label className="grid gap-100 text-200">Status
             <select aria-busy={savingStatus} className={`${control} min-w-[11rem] font-semibold`} disabled={savingStatus} value={current}
               onChange={event => { void changeStatus(event.target.value as TenderPursuitStatus); }}>
@@ -108,19 +109,23 @@ export function TenderPage({ noticeId, onBack, backLabel }: { noticeId: string; 
     </div>
 
     <dl className="grid gap-400 rounded-lg border border-border bg-card p-400 sm:grid-cols-2 xl:grid-cols-4">
-      <Fact label="Submission deadline">{procurementDate(notice.submissionDeadline)}<span className="block text-200 font-normal text-muted-foreground">{deadlineHint(notice.submissionDeadline) || n.deadlineText}</span></Fact>
+      <Fact label="Submission deadline">{procurementDate(notice.submissionDeadline)}<span className="block text-200 font-normal text-muted-foreground">{deadlineHint(notice.submissionDeadline) || (!manual ? n.deadlineText : '')}</span></Fact>
       <Fact label="Stage">{notice.stage === 'open' ? 'Open at last check' : 'Official upcoming'}</Fact>
       <Fact label="Published">{procurementDate(notice.publishedDate)}</Fact>
-      <Fact label="Reference">{n.reference || 'Not published'}</Fact>
-      <Fact label="Contract start">{procurementDate(n.contractStartDate)}</Fact>
-      <Fact label="Contract end">{procurementDate(n.contractEndDate)}</Fact>
+      <Fact label="Reference">{notice.reference || 'Not recorded'}</Fact>
+      <Fact label="Contract start">{procurementDate(notice.contractStartDate)}</Fact>
+      <Fact label="Contract end">{procurementDate(notice.contractEndDate)}</Fact>
       <Fact label="Scope">{notice.scope === 'airport-wide' ? 'Airport-wide' : 'Named terminals'}</Fact>
       <Fact label="Last checked">{researchDate(notice.lastCheckedAt)}</Fact>
     </dl>
 
     <div className="grid items-start gap-500 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="grid gap-400">
-        <section className="grid gap-200"><h2 className="font-heading text-400 font-semibold">Summary</h2><p>{n.summary}</p>
+        {manual ? <section className="grid gap-200"><h2 className="font-heading text-400 font-semibold">Manual confirmation</h2>
+          <p>Confirmed by {n.confirmedBy}. AI fit and bid eligibility have not been assessed.</p>
+          <a className="inline-flex items-center gap-200 justify-self-start text-primary underline focus-visible:outline-2 focus-visible:outline-primary" href={n.sourceUrl} target="_blank" rel="noreferrer">
+            <ExternalLink aria-hidden="true" className="icon-size-200" />Open official notice</a></section>
+          : <><section className="grid gap-200"><h2 className="font-heading text-400 font-semibold">Summary</h2><p>{n.summary}</p>
           <p className="text-200"><strong>Matched verticals:</strong> {knowledgeVerticals.filter(v => n.verticals.includes(v.id)).map(v => v.name).join(' · ')}</p>
           <a className="inline-flex items-center gap-200 justify-self-start text-primary underline focus-visible:outline-2 focus-visible:outline-primary" href={n.sourceUrl} target="_blank" rel="noreferrer">
             <ExternalLink aria-hidden="true" className="icon-size-200" />Open original notice — {n.sourceTitle}</a>
@@ -135,7 +140,7 @@ export function TenderPage({ noticeId, onBack, backLabel }: { noticeId: string; 
           <p><strong>Concerns:</strong> {n.exclusionConcerns || 'None identified — review still required.'}</p>
           <p><strong>Eligibility unknowns:</strong> {n.eligibilityUnknowns}</p>
           <p className="text-200 text-muted-foreground">AI extraction from the linked source, not bid eligibility. Verify the original notice and amendments. First seen {researchDate(notice.firstSeenAt)}.</p>
-        </section>
+        </section></>}
         {!!terminals.length && <section className="grid gap-200"><h2 className="font-heading text-400 font-semibold">Terminals</h2>
           <div className="flex flex-wrap gap-200">{terminals.map(terminal => <button className={tenderButton} key={terminal.id} type="button"
             onClick={() => { if (airport) openTerminal({ airport, terminal }); }}>{notice.iataCode} · {terminalDisplayName(terminal.name)}</button>)}</div></section>}

@@ -68,4 +68,15 @@ describe('tender page', () => {
     expect(await screen.findByText('No notes yet.')).toBeVisible();
     expect(api.deleteTenderNote).toHaveBeenCalledWith('note-1');
   });
+  it('shows a manually confirmed tender without an AI assessment', async () => {
+    api.loadTenderWorkspace.mockResolvedValue({ runs: [], notices: [{
+      ...notice, relevanceScore: null, detail: { kind: 'manual', leadKey: 'key', title: notice.title, buyer: notice.buyer,
+        sourceUrl: 'https://example.org/notice', stage: 'open', scope: 'airport-wide', terminalIds: [], submissionDeadline: null, confirmedBy: 'user@example.org' },
+    }] });
+    renderPage();
+    expect(await screen.findByText('Not assessed')).toBeVisible();
+    expect(screen.getByText(/Confirmed by user@example.org/)).toBeVisible();
+    expect(screen.queryByText(/Why .* fit/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open official notice' })).toHaveAttribute('href', 'https://example.org/notice');
+  });
 });

@@ -14,6 +14,7 @@ import { TenderSearchStep } from './TenderSearchStep.js';
 import { TenderNotice } from './TenderNotice.js';
 import { TenderTracking } from './TenderTracking.js';
 import { TenderNote } from './TenderNote.js';
+import { TenderLead } from './TenderLead.js';
 import type { UniversalAppSchema } from '@rayfin-app/shared';
 
 /**
@@ -32,10 +33,10 @@ import type { UniversalAppSchema } from '@rayfin-app/shared';
 export type { UniversalAppSchema };
 export {
   Airport, Terminal, TerminalResearchRun, CompanyKnowledgeEntry, TenderSearchRun, TenderSearchStep, TenderNotice,
-  TenderTracking, TenderNote,
+  TenderTracking, TenderNote, TenderLead,
 };
 
 export const schema = [
   Airport, Terminal, TerminalResearchRun, CompanyKnowledgeEntry, TenderSearchRun, TenderSearchStep, TenderNotice,
-  TenderTracking, TenderNote,
+  TenderTracking, TenderNote, TenderLead,
 ];

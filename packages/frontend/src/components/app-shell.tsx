@@ -1,5 +1,4 @@
 import {
-  Activity,
   BookOpen,
   FileSearch,
   LayoutDashboard,
@@ -20,12 +19,10 @@ const navGroups: { label: string; items: { page: AppPage; label: string; icon: L
 ];
 
 export function AppShell({
-  title,
   onNavigate,
   page,
   children,
 }: {
-  title: string;
   onNavigate: (page: AppPage) => void;
   page: AppPage;
   children: ReactNode;
@@ -39,28 +36,6 @@ export function AppShell({
       className={`app-shell${collapsed ? ' is-collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}
     >
       <aside className="sidebar">
-        <div className="brand-lockup">
-          <div className="brand-mark" aria-hidden="true">
-            EF
-          </div>
-          {!collapsed && (
-            <div className="brand-copy">
-              <span>ETHOS FARM</span>
-              <strong>BD INTELLIGENCE</strong>
-            </div>
-          )}
-        </div>
-
-        <div className="workspace-switcher">
-          <div className="workspace-monogram">UK</div>
-          {!collapsed && (
-            <div>
-              <span className="workspace-label">WORKSPACE</span>
-              <strong>Ethos Farm UK DEV</strong>
-            </div>
-          )}
-        </div>
-
         <nav className="primary-nav" aria-label="Primary navigation">
           {navGroups.map(group => <div className="nav-group" key={group.label}>
             {!collapsed && <p className="nav-group-label">{group.label}</p>}
@@ -112,10 +87,6 @@ export function AppShell({
             >
               <Menu aria-hidden="true" size={20} />
             </button>
-            <div className="topbar-title">
-              <span>BD INTELLIGENCE</span>
-              <strong>{title}</strong>
-            </div>
           </div>
           <div className="topbar-meta">
             <button
@@ -126,12 +97,7 @@ export function AppShell({
             >
               {isDark ? <Sun aria-hidden="true" className="icon-size-200" /> : <Moon aria-hidden="true" className="icon-size-200" />}
             </button>
-            <span className="environment-label">
-              <Activity aria-hidden="true" size={14} />
-              UK DEV
-            </span>
-            <span className="topbar-divider" />
-            <div className="profile-avatar" aria-label="Ethos Farm user">
+            <div className="profile-avatar" aria-label="EF user">
               EF
             </div>
           </div>
@@ -139,9 +105,6 @@ export function AppShell({
 
         <main className="page-content">{children}</main>
 
-        <footer className="app-footer">
-          <span>Ethos Farm BD Intelligence</span>
-        </footer>
       </div>
     </div>
   );

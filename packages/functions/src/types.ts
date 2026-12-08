@@ -25,6 +25,10 @@ export type AppFunctionsSchema = {
     input: { runId: string };
     output: { ok: false; message: string } | { ok: true; runId: string; state: 'running' | 'finished' };
   };
+  verifyTenderLead: {
+    input: { leadId: string };
+    output: { ok: false; message: string } | { ok: true; runId: string };
+  };
   startTerminalResearch: {
     input: { region: string; area: string; skipCodes: string };
     output: { ok: true; responseId: string } | { ok: false; code: 'INVALID_INPUT' | 'AUTHENTICATION_FAILED' | 'PROVIDER_REJECTED' | 'PROVIDER_TIMEOUT' | 'RATE_LIMITED' | 'NOT_FOUND' | 'RUN_FAILED' | 'NO_REPORT'; message: string };

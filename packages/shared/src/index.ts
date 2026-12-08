@@ -2,7 +2,7 @@ import type { AirportRecord, TerminalRecord } from './airport-database.js';
 import type { TerminalResearchRunRecord } from './terminal-research.js';
 import type { CompanyKnowledgeEntryRecord } from './company-knowledge.js';
 import type {
-  TenderNoteRecord, TenderNoticeRecord, TenderSearchRunRecord, TenderSearchStepRecord, TenderTrackingRecord,
+  TenderLeadRecord, TenderNoteRecord, TenderNoticeRecord, TenderSearchRunRecord, TenderSearchStepRecord, TenderTrackingRecord,
 } from './tenders.js';
 
 /** Must stay in step with `schema` in `@rayfin-app/data`. */
@@ -16,6 +16,7 @@ export type UniversalAppSchema = {
   TenderSearchStep: TenderSearchStepRecord;
   TenderTracking: TenderTrackingRecord;
   TenderNote: TenderNoteRecord;
+  TenderLead: TenderLeadRecord;
 };
 
 export * from './terminal-research.js';

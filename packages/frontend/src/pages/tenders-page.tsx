@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  airportRegions, airportRegionLabels, passengerSizeBands, passengerSizeLabels, knowledgeVerticals,
-  MAX_TENDER_AIRPORTS, MAX_TENDER_SEARCHES, type KnowledgeVertical, type TenderTrackingRecord,
+  airportRegions, airportRegionLabels, isManualTender, passengerSizeBands, passengerSizeLabels, knowledgeVerticals,
+  MAX_TENDER_AIRPORTS, MAX_TENDER_SEARCHES, type KnowledgeVertical, type ManualTenderNotice, type TenderLeadRecord, type TenderTrackingRecord,
 } from '@rayfin-app/shared';
 import { ChevronDown, Pause, Play, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { emptyFilters, filterAirports, terminalDisplayName, type AirportFilters } from '@/lib/airport-database';
@@ -10,11 +10,14 @@ import { describeRunActivity } from '@/lib/tender-activity';
 import { researchDate } from '@/lib/terminal-research';
 import { errorText, loadAirportDatabase, type DatabaseAirport } from '@/services/airport-database.service';
 import {
-  advanceTenderSearch, createTenderBatch, deleteTenderRun, loadTenderTracking, loadTenderWorkspace, runDeleteBlocker,
-  type SavedTenderRun, type SavedTenderNotice,
+  advanceTenderSearch, confirmTenderLead, createTenderBatch, deleteTenderRun, dismissTenderLead, loadTenderLeads, loadTenderTracking, loadTenderWorkspace,
+  restoreTenderLead, runDeleteBlocker, type SavedTenderRun, type SavedTenderNotice,
 } from '@/services/tenders.service';
 import { tenderButton } from '@/lib/tender-format';
 import { TenderResults } from '@/components/tender-results';
+import { TenderLeads } from '@/components/tender-leads';
+import { collectLeads, leadView, type LeadItem } from '@/lib/tender-leads';
+import { useAuth } from '@/hooks/auth.context';
 
 const control = 'w-full rounded-md border border-border bg-background px-300 py-200 text-200 text-foreground focus-visible:outline-2 focus-visible:outline-primary';
 const disclosure = 'cursor-pointer rounded-sm text-200 font-semibold focus-visible:outline-2 focus-visible:outline-primary';
@@ -48,14 +51,18 @@ export function TendersPage() {
   const [tracking, setTracking] = useState<Map<string, TenderTrackingRecord>>(new Map());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingRunId, setDeletingRunId] = useState<string | null>(null);
+  const [leadDecisions, setLeadDecisions] = useState<Map<string, TenderLeadRecord>>(new Map());
+  const [leadBusyKey, setLeadBusyKey] = useState<string | null>(null);
+  const { session } = useAuth();
+  const user = session?.user?.email || session?.user?.id || 'Signed-in user';
   const { openTender, openTerminal } = useAppNavigation();
   const alive = useRef(false);
   const polling = useRef(false);
 
   useEffect(() => {
     alive.current = true;
-    Promise.all([loadAirportDatabase(), loadTenderWorkspace(), loadTenderTracking()]).then(([database, data, statuses]) => {
-      if (alive.current) { setAirports(database); setWorkspace(data); setTracking(statuses); setStatus('ready'); }
+    Promise.all([loadAirportDatabase(), loadTenderWorkspace(), loadTenderTracking(), loadTenderLeads()]).then(([database, data, statuses, decisions]) => {
+      if (alive.current) { setAirports(database); setWorkspace(data); setTracking(statuses); setLeadDecisions(decisions); setStatus('ready'); }
     }, (reason: unknown) => {
       if (alive.current) { setError(errorText(reason)); setStatus('error'); }
     });
@@ -108,6 +115,41 @@ export function TendersPage() {
   const airportById = useMemo(() => new Map(airports.map(airport => [airport.id, airport])), [airports]);
   const historyPages = Math.max(1, Math.ceil(workspace.runs.length / historyPageSize));
   const safeHistoryPage = Math.min(historyPage, historyPages - 1);
+  const leads = useMemo(() => collectLeads(workspace.runs, workspace.notices, leadDecisions), [workspace, leadDecisions]);
+  const openLeads = leads.filter(lead => leadView(lead) === 'open').length;
+  const verifyingTitles = new Map(leads.flatMap(lead => lead.state.kind === 'verifying' ? [[lead.state.runId, lead.title] as const] : []));
+  async function leadAction(lead: LeadItem, action: () => Promise<void>, failure: string) {
+    setLeadBusyKey(lead.key); setError('');
+    try { await action(); }
+    catch (reason) { if (alive.current) setError(`${failure}: ${errorText(reason)}`); }
+    finally { if (alive.current) setLeadBusyKey(null); }
+  }
+  async function confirmLead(lead: LeadItem, notice: ManualTenderNotice): Promise<boolean> {
+    setLeadBusyKey(lead.key); setError('');
+    let saved = false;
+    try {
+      const airport = airportById.get(lead.airportId);
+      if (!airport || notice.terminalIds.some(id => !airport.terminals.some(terminal => terminal.id === id))) {
+        throw new Error('The selected airport or terminal is no longer available.');
+      }
+      await confirmTenderLead(lead, notice);
+      saved = true;
+      const fresh = await loadTenderWorkspace();
+      if (alive.current) setWorkspace(fresh);
+    } catch (reason) {
+      if (alive.current) setError(`${saved ? 'Tender saved, but refresh failed' : 'Tender not saved'}: ${errorText(reason)}`);
+    } finally { if (alive.current) setLeadBusyKey(null); }
+    return saved;
+  }
+  const dismissLead = (lead: LeadItem) => leadAction(lead, async () => {
+    const decision = await dismissTenderLead(lead, user);
+    if (alive.current) setLeadDecisions(current => new Map(current).set(lead.key, decision));
+  }, 'Lead not dismissed');
+  const restoreLead = (lead: LeadItem) => leadAction(lead, async () => {
+    if (!lead.decision) return;
+    await restoreTenderLead(lead.decision);
+    if (alive.current) setLeadDecisions(current => { const next = new Map(current); next.delete(lead.key); return next; });
+  }, 'Lead not restored');
   async function removeRun(run: SavedTenderRun) {
     setDeletingRunId(run.id); setError('');
     try {
@@ -130,10 +172,10 @@ export function TendersPage() {
     return workspace.notices.filter(row => {
       const expired = row.submissionDeadline && row.submissionDeadline < today;
       return (!needle || [row.title, row.buyer, row.airportName, row.iataCode, row.reference].some(value => value.toLowerCase().includes(needle))) &&
-        (!resultVertical || row.detail.verticals.includes(resultVertical as KnowledgeVertical)) &&
-        row.relevanceScore >= minimumScore &&
+        (!resultVertical || (!isManualTender(row.detail) && row.detail.verticals.includes(resultVertical as KnowledgeVertical))) &&
+        (minimumScore === 0 || (row.relevanceScore !== null && row.relevanceScore >= minimumScore)) &&
         (resultStage === 'all' || (resultStage === 'expired' ? expired : !expired && (resultStage === 'active' || row.stage === resultStage)));
-    }).sort((a, b) => b.relevanceScore - a.relevanceScore);
+    }).sort((a, b) => (b.relevanceScore ?? -1) - (a.relevanceScore ?? -1));
   }, [workspace.notices, resultQuery, resultVertical, minimumScore, resultStage]);
   function updateFilter<K extends keyof AirportFilters>(key: K, value: AirportFilters[K]) {
     setFilters(current => ({ ...current, [key]: value })); setAirportPage(0); setConfirming(false);
@@ -166,7 +208,7 @@ export function TendersPage() {
     <header className="flex flex-wrap items-center justify-between gap-200">
       <div className="flex items-baseline gap-300">
         <h1 className="font-heading text-600 font-semibold">Tenders</h1>
-        <span className="text-200 text-muted-foreground">{workspace.notices.length} saved notices</span>
+        <span className="text-200 text-muted-foreground">{workspace.notices.length} saved notices{openLeads ? ` · ${openLeads} links to review` : ''}</span>
       </div>
       <button className={tenderButton} type="button" aria-expanded={scopeOpen} aria-controls="tender-search-panel" onClick={() => setScopeOpen(open => !open)}>
         <Search aria-hidden="true" className="icon-size-200" />{scopeOpen ? 'Hide search' : 'New search'}
@@ -186,7 +228,7 @@ export function TendersPage() {
         const activity = describeRunActivity(run, checking);
         return <li className="flex flex-wrap gap-x-200" key={run.id}>
           <span className={`font-semibold ${activity.state === 'working' ? 'text-primary' : activity.state === 'stopped' ? 'text-destructive' : ''}`}>{activity.state === 'working' ? 'Now' : activity.state === 'waiting' ? 'Next' : activity.state === 'done' ? 'Done' : 'Stopped'}</span>
-          <span>{run.airportName} ({run.iataCode})</span>
+          <span>{run.airportName} ({run.iataCode}){verifyingTitles.has(run.id) && <> · verifying lead “{verifyingTitles.get(run.id)}”</>}</span>
           <span className="text-muted-foreground">— {activity.text}</span>
         </li>;
       })}</ul>
@@ -272,6 +314,9 @@ export function TendersPage() {
       </div>
       <TenderResults notices={resultRows} tracking={tracking} onOpen={row => openTender(row.id)} />
     </section>
+    <TenderLeads leads={leads} airports={airports} busyKey={leadBusyKey} user={user}
+      onConfirm={confirmLead} onDismiss={lead => { void dismissLead(lead); }} onRestore={lead => { void restoreLead(lead); }}
+      onOpenTender={notice => openTender(notice.id)} />
     <section aria-label="Tender run history" className="grid gap-300 border-t border-border pt-300">
       <h2 className="font-heading text-400 font-semibold">Search history <span className="text-muted-foreground">({workspace.runs.length})</span></h2>
       {!workspace.runs.length ? <p className="text-200 text-muted-foreground">No tender searches have run yet.</p> : <>
@@ -315,7 +360,7 @@ export function TendersPage() {
           {!!selectedRun.report.notices.length && <><h4 className="font-semibold">This run’s notice snapshots</h4>{selectedRun.report.notices.map((notice, i) => <details className="border-t border-border pt-200" key={i}><summary className="cursor-pointer font-semibold">{notice.title}</summary><p className="mt-200">{notice.summary}</p><p className="mt-200">{notice.relevanceReason}</p><a className="text-primary underline" href={notice.sourceUrl} target="_blank" rel="noreferrer">Original notice</a></details>)}</>}
           {!!selectedRun.report.leads.length && <div className="grid gap-200 border-t border-border pt-200">
             <h4 className="font-semibold">Needs verification ({selectedRun.report.leads.length})</h4>
-            <p className="text-muted-foreground">May include real tenders. The search could not confirm their full details or current status.</p>
+            <p className="text-muted-foreground">Review or dismiss these in Links to review.</p>
             {selectedRun.report.leads.map((lead, i) => <details key={i}><summary className={`${disclosure} text-primary`}>{lead.title}</summary>
               <div className="mt-200 grid gap-200"><p>{lead.reason}</p><a className="justify-self-start text-primary underline" href={lead.sourceUrl} target="_blank" rel="noreferrer">Open source to verify</a></div>
             </details>)}

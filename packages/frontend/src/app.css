@@ -71,16 +71,6 @@ a:focus-visible {
   width: 76px;
 }
 
-.brand-lockup {
-  display: flex;
-  min-height: 46px;
-  align-items: center;
-  gap: 12px;
-  padding: 0 9px;
-}
-
-.brand-mark,
-.workspace-monogram,
 .profile-avatar {
   display: grid;
   flex: 0 0 auto;
@@ -89,71 +79,11 @@ a:focus-visible {
   letter-spacing: 0.02em;
 }
 
-.brand-mark {
-  width: 38px;
-  height: 38px;
-  border: 1px solid rgb(255 255 255 / 28%);
-  border-radius: 11px;
-  color: #fff;
-  background: rgb(255 255 255 / 8%);
-  font-size: 13px;
-}
-
-.brand-copy {
-  display: grid;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.brand-copy span,
-.workspace-label,
 .nav-group-label {
   color: #a9bacb;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.11em;
-}
-
-.brand-copy strong {
-  color: #fff;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-}
-
-.workspace-switcher {
-  display: flex;
-  min-height: 60px;
-  align-items: center;
-  gap: 11px;
-  margin: 28px 2px 17px;
-  padding: 9px 10px;
-  border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 5%);
-}
-
-.workspace-monogram {
-  width: 31px;
-  height: 31px;
-  border-radius: 7px;
-  color: #cde5df;
-  background: rgb(39 138 121 / 25%);
-  font-size: 11px;
-}
-
-.workspace-switcher > div:last-child {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.workspace-switcher strong {
-  overflow: hidden;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .primary-nav {
@@ -254,12 +184,6 @@ a:focus-visible {
   background: rgb(255 255 255 / 8%);
 }
 
-.is-collapsed .brand-lockup,
-.is-collapsed .workspace-switcher {
-  justify-content: center;
-  padding-inline: 0;
-}
-
 .is-collapsed .nav-item,
 .is-collapsed .collapse-button {
   justify-content: center;
@@ -295,7 +219,6 @@ a:focus-visible {
 
 .topbar-leading,
 .topbar-meta,
-.environment-label,
 .heading-status,
 .shortlist-count {
   display: flex;
@@ -306,44 +229,8 @@ a:focus-visible {
   gap: 16px;
 }
 
-.topbar-title {
-  display: grid;
-  gap: 3px;
-}
-
-.topbar-title span {
-  color: #8190a0;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-
-.topbar-title strong {
-  color: var(--color-foreground);
-  font-size: 14px;
-  font-weight: 650;
-}
-
 .topbar-meta {
   gap: 16px;
-}
-
-.environment-label {
-  gap: 7px;
-  color: var(--color-muted-foreground);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
-}
-
-.environment-label svg {
-  color: var(--ef-teal);
-}
-
-.topbar-divider {
-  width: 1px;
-  height: 25px;
-  background: var(--ef-line);
 }
 
 .profile-avatar {
@@ -840,17 +727,6 @@ a:focus-visible {
   color: #8492a0;
   font-size: 10px;
   line-height: 1.5;
-}
-
-.app-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 34px 18px;
-  border-top: 1px solid var(--ef-line);
-  color: var(--color-muted-foreground);
-  background: var(--color-card);
-  font-size: var(--text-200);
 }
 
 .filter-panel {
@@ -1916,19 +1792,11 @@ a:focus-visible {
     margin-left: 76px;
   }
 
-  .sidebar .brand-copy,
-  .sidebar .workspace-switcher > div:last-child,
   .sidebar .nav-group-label,
   .sidebar .nav-item span,
   .sidebar .sidebar-status,
   .sidebar .collapse-button span {
     display: none;
-  }
-
-  .sidebar .brand-lockup,
-  .sidebar .workspace-switcher {
-    justify-content: center;
-    padding-inline: 0;
   }
 
   .sidebar .nav-item,
@@ -1949,9 +1817,6 @@ a:focus-visible {
     padding-inline: 24px;
   }
 
-  .app-footer {
-    padding-inline: 24px;
-  }
 }
 
 @media (max-width: 720px) {
@@ -1973,19 +1838,11 @@ a:focus-visible {
     background: rgb(12 27 42 / 42%);
   }
 
-  .sidebar .brand-copy,
-  .sidebar .workspace-switcher > div:last-child,
   .sidebar .nav-group-label,
   .sidebar .nav-item span,
   .sidebar .sidebar-status,
   .sidebar .collapse-button span {
     display: revert;
-  }
-
-  .sidebar .brand-lockup,
-  .sidebar .workspace-switcher {
-    justify-content: flex-start;
-    padding-inline: 9px;
   }
 
   .sidebar .nav-item {
@@ -2074,28 +1931,11 @@ a:focus-visible {
     grid-column: auto;
   }
 
-  .app-footer {
-    flex-direction: column;
-    padding-inline: 15px;
-  }
 }
 
 @media (max-width: 420px) {
-  .environment-label,
-  .topbar-divider {
-    display: none;
-  }
-
   .topbar-meta {
     gap: 9px;
-  }
-
-  .environment-label {
-    font-size: 9px;
-  }
-
-  .topbar-title strong {
-    font-size: 12px;
   }
 
   .filter-grid {

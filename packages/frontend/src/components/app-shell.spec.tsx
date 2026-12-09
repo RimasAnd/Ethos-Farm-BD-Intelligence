@@ -11,7 +11,7 @@ describe('App shell', () => {
   it('keeps build metadata unchanged across renders and sidebar changes', () => {
     const { rerender } = render(<AppShell page="overview" onNavigate={vi.fn()}>Overview</AppShell>);
     const sidebar = screen.getByRole('complementary', { name: 'App sidebar' });
-    expect(within(sidebar).getByText('BP APP')).toBeInTheDocument();
+    expect(within(sidebar).getByText('BD APP')).toBeInTheDocument();
     expect(within(sidebar).getByText('v20261208.141930')).toBeInTheDocument();
     expect(within(sidebar).getByText('2026-12-08 14:19 UTC')).toHaveAttribute('dateTime', '2026-12-08T14:19:30.000Z');
 

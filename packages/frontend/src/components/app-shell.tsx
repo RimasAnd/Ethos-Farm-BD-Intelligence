@@ -25,7 +25,7 @@ const navGroups: { label: string; items: { page: AppPage; label: string; icon: L
 function AppIdentity() {
   return (
     <div className="min-w-0">
-      <p className="m-0 truncate font-heading text-300 font-semibold leading-300">BP APP</p>
+      <p className="m-0 truncate font-heading text-300 font-semibold leading-300">BD APP</p>
       <p className="m-0 mt-100 truncate text-200 leading-200 opacity-70">
         <span>v{__APP_VERSION__}</span>
         {' · '}

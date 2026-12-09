@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
-import { advanceTenderSearch, noticeIdentity, qualifyTenderLeads } from '../packages/functions/dist/tender-research.js';
+import { advanceTenderSearch, cancelTenderSearch, noticeIdentity, qualifyTenderLeads } from '../packages/functions/dist/tender-research.js';
 import { isClosedOfficialTender, parseOfficialTender } from '../packages/functions/dist/find-a-tender.js';
 import { decodeResearchReport, encodeResearchReport, parseTenderReport } from '../packages/shared/dist/index.js';
 
@@ -19,6 +19,130 @@ const airportId = '22222222-2222-4222-a222-222222222222';
 const knowledgeId = '33333333-3333-4333-a333-333333333333';
 const terminalId = '44444444-4444-4444-a444-444444444444';
 const responseId = 'resp_123456789012345';
+function cancellationFixture(status = 'queued', steps = []) {
+  const run = { id: runId, airport_id: airportId, activeKey: airportId, status, responseId: status === 'running' ? responseId : '', errorMessage: '' };
+  const query = items => {
+    let filter;
+    const rows = () => Array.isArray(items) ? items.filter(item => !filter?.operationKey ||
+      (filter.operationKey.eq ? item.operationKey === filter.operationKey.eq : item.operationKey.startsWith(filter.operationKey.startsWith))) : items;
+    return {
+      where(value) { filter = value; return this; }, orderBy() { return this; },
+      async findFirst() { const result = rows(); return Array.isArray(result) ? result[0] ?? null : result; },
+      first() { return { executePaginated: async () => ({ items: rows(), hasNextPage: false }) }; },
+    };
+  };
+  const ctx = { Tokens: { AzureAI: 'synthetic-test-token' }, getDataClient: () => ({
+    TenderSearchRun: { select: () => query(run), update: async (_key, patch) => Object.assign(run, patch) },
+    TenderSearchStep: {
+      select: () => query(steps),
+      create: async input => { steps.push(input); return input; },
+      update: async (key, patch) => Object.assign(steps.find(step => step.id === key.id), patch),
+      delete: async key => { const index = steps.findIndex(step => step.id === key.id); if (index >= 0) steps.splice(index, 1); },
+    },
+    TenderLead: { select: () => query(null) },
+  }) };
+  return { ctx, run, steps };
+}
+test('cancelling a queued search persists a terminal state and releases its airport without provider work', async () => {
+  const { ctx, run } = cancellationFixture();
+  const fetch = mock.method(globalThis, 'fetch', async () => { throw new Error('No provider call expected'); });
+  assert.deepEqual(await cancelTenderSearch(ctx, runId), { ok: true, runId });
+  assert.equal(run.status, 'cancelled');
+  assert.equal(run.activeKey, runId);
+  assert.ok(run.completedAt);
+  const result = await advanceTenderSearch(ctx, runId);
+  assert.equal(result.state, 'finished', JSON.stringify(result));
+  assert.equal(fetch.mock.calls.length, 0);
+});
+test('cancellation stops submitted responses but retains already completed provider work', async () => {
+  const otherId = 'resp_999999999999999';
+  const { ctx, run } = cancellationFixture('running', [
+    { operationKey: `${runId}:0`, responseId },
+    { operationKey: `${runId}:1`, responseId: otherId },
+    { operationKey: `${runId}:official:1`, responseId: '' },
+  ]);
+  const calls = [];
+  mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url, options.method]);
+    assert.equal(run.status, 'cancelled');
+    const id = url.includes(otherId) ? otherId : responseId;
+    return Response.json({ id, status: options.method === 'POST' ? 'cancelled' : id === otherId ? 'completed' : 'in_progress' });
+  });
+  assert.equal((await cancelTenderSearch(ctx, runId)).ok, true);
+  assert.deepEqual(calls.filter(call => call[1] === 'POST'), [[
+    `https://adminpaul-1537-resource.services.ai.azure.com/api/projects/adminpaul-2661/openai/v1/responses/${responseId}/cancel`, 'POST',
+  ]]);
+  assert.equal(run.errorMessage, '');
+  assert.equal(run.activeKey, runId);
+});
+test('provider cancellation failures persist the stop and airport lock and can be retried', async () => {
+  const { ctx, run } = cancellationFixture('running');
+  let available = false;
+  mock.method(globalThis, 'fetch', async () => available ? Response.json({ id: responseId, status: 'cancelled' }) : new Response('', { status: 503 }));
+  assert.equal((await cancelTenderSearch(ctx, runId)).ok, false);
+  assert.equal(run.status, 'cancelled');
+  assert.equal(run.activeKey, airportId);
+  assert.match(run.errorMessage, /Retry cancellation/);
+  assert.equal((await advanceTenderSearch(ctx, runId)).state, 'finished');
+  available = true;
+  assert.equal((await cancelTenderSearch(ctx, runId)).ok, true);
+  assert.equal(run.errorMessage, '');
+  assert.equal(run.activeKey, runId);
+});
+test('cancellation does not claim success for an unconfirmed provider submission', async () => {
+  const { ctx, run } = cancellationFixture('queued', [{ operationKey: `${runId}:0`, responseId: '' }]);
+  const result = await cancelTenderSearch(ctx, runId);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /no confirmed response identifier/);
+  assert.equal(run.activeKey, airportId);
+});
+test('a checker whose provider poll returns after cancellation cannot continue or save its result', async () => {
+  const { ctx, run } = cancellationFixture('running');
+  Object.assign(run, { requestedAt: new Date().toISOString(), batchId: runId, iataCode: 'XXX', step: 0,
+    verticalsJson: '["people"]', terminalIdsJson: JSON.stringify([terminalId]), criteriaJson: JSON.stringify([{ id: knowledgeId }]) });
+  const fetch = mock.method(globalThis, 'fetch', async () => {
+    run.status = 'cancelled';
+    return Response.json(response(1));
+  });
+  assert.equal((await advanceTenderSearch(ctx, runId)).state, 'finished');
+  assert.equal(run.status, 'cancelled');
+  assert.equal(fetch.mock.calls.length, 1);
+});
+test('the durable cancellation request survives a late checker overwriting the run status', async () => {
+  const { ctx, run } = cancellationFixture();
+  await cancelTenderSearch(ctx, runId);
+  run.status = 'running';
+  const fetch = mock.method(globalThis, 'fetch', async () => { throw new Error('No provider launch expected'); });
+  assert.equal((await advanceTenderSearch(ctx, runId)).state, 'finished');
+  assert.equal(run.status, 'cancelled');
+  assert.equal(fetch.mock.calls.length, 0);
+});
+test('a submission that returns after cancellation is cancelled instead of resurrecting the run', async () => {
+  const { ctx, run } = cancellationFixture('running');
+  Object.assign(run, { requestedAt: new Date().toISOString(), batchId: runId, iataCode: 'XXX', step: 0, agentVersion: '1',
+    verticalsJson: '["people"]', terminalIdsJson: JSON.stringify([terminalId]), criteriaJson: JSON.stringify([{ id: knowledgeId }]) });
+  const lateId = 'resp_999999999999999';
+  const posts = [];
+  mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/responses')) {
+      posts.push(url);
+      assert.equal((await cancelTenderSearch(ctx, runId)).ok, false);
+      return Response.json({ id: lateId });
+    }
+    if (url.endsWith('/cancel')) {
+      posts.push(url);
+      return Response.json({ id: lateId, status: 'cancelled' });
+    }
+    return Response.json(url.endsWith(lateId) ? { id: lateId, status: 'in_progress' } : { ...response(1), id: responseId });
+  });
+  const result = await advanceTenderSearch(ctx, runId);
+  assert.equal(result.state, 'finished', JSON.stringify(result));
+  assert.equal(run.status, 'cancelled');
+  assert.equal(run.errorMessage, '');
+  assert.equal(run.activeKey, runId);
+  assert.equal(posts.length, 2);
+  assert.ok(posts[1].endsWith(`/${lateId}/cancel`));
+});
 function response(searches, previousId) {
   return { agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' },
     status: 'completed', previous_response_id: previousId,
@@ -31,7 +155,7 @@ async function retry({ searches, step = 0, earlier = 0, claimExists = false, ver
     requestedAt: new Date().toISOString(), status: 'running', responseId, step, agentVersion: '1',
     verticalsJson: '["people"]', terminalIdsJson: JSON.stringify([terminalId]),
     criteriaJson: JSON.stringify([{ id: knowledgeId }]) };
-  const query = value => ({ where() { return this; }, async findFirst() { return value; } });
+  const query = value => ({ where(filter) { if (filter.operationKey?.eq === `${runId}:cancel`) value = null; return this; }, async findFirst() { return value; } });
   const ctx = { Tokens: { AzureAI: 'synthetic-test-token' }, getDataClient: () => ({
     TenderSearchRun: { select: () => query(run), update: async () => ({}) },
     TenderLead: { select: () => query(verificationLead) },
@@ -93,6 +217,7 @@ test('a citation-backed notice is saved with separated dates, evidence, criteria
   const ctx = { Tokens: { AzureAI: 'synthetic-test-token' }, getDataClient: () => ({
     TenderSearchRun: { select: () => query(run), update: async (_key, patch) => updates.push(patch) },
     TenderNotice: { select: () => query(null), create: async input => creates.push(input) },
+    TenderSearchStep: { select: () => query(null) },
   }) };
   mock.method(globalThis, 'fetch', async () => Response.json({
     agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' }, status: 'completed',

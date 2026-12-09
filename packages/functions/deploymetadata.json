@@ -94,6 +94,52 @@
       "capabilities": []
     },
     {
+      "name": "cancelTenderSearch",
+      "scriptFile": "src\\function_app.ts",
+      "bindings": [
+        {
+          "name": "req",
+          "type": "httpTrigger",
+          "direction": "in",
+          "authLevel": "anonymous",
+          "methods": [
+            "post"
+          ],
+          "route": "cancelTenderSearch"
+        },
+        {
+          "name": "$return",
+          "type": "http",
+          "direction": "out"
+        },
+        {
+          "name": "__generic_AzureAI",
+          "direction": "in",
+          "type": "FabricItem",
+          "alias": "",
+          "audienceType": "AzureAI"
+        }
+      ],
+      "fabricProperties": {
+        "fabricMetadataSchemaVersion": "1.0",
+        "fabricFunctionReturnType": "Promise<CancelTenderSearchResult>",
+        "fabricFunctionParameters": [
+          {
+            "name": "ctx",
+            "dataType": "FoundryContext",
+            "hasDefaultValue": false
+          },
+          {
+            "name": "runId",
+            "dataType": "string",
+            "hasDefaultValue": false
+          }
+        ]
+      },
+      "functionCode": "udf.func('cancelTenderSearch',\r\n  async (ctx: FoundryContext, runId: string): Promise<CancelTenderSearchResult> => cancelTenderSearch(ctx, runId), [])",
+      "capabilities": []
+    },
+    {
       "name": "verifyTenderLead",
       "scriptFile": "src\\function_app.ts",
       "bindings": [

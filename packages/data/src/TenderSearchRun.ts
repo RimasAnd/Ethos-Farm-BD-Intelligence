@@ -17,7 +17,7 @@ export class TenderSearchRun {
   @text({ max: 4000 }) criteriaJson!: string;
   @date() requestedAt!: Date;
   @text({ max: 35 }) completedAt!: string;
-  @set('queued', 'running', 'completed', 'partial', 'failed') status!: TenderRunStatus;
+  @set('queued', 'running', 'completed', 'partial', 'failed', 'cancelled') status!: TenderRunStatus;
   @text({ max: 140 }) responseId!: string;
   @int() step!: number;
   @text({ max: 20 }) agentVersion!: string;

@@ -114,6 +114,17 @@ or an unattended queue worker. Failed/partial coverage and blocked sources are
 visible. Unique saved provider-step claims prevent duplicate paid submissions
 from concurrent checks; an uncertain submission is not silently retried.
 
+Use **Cancel all runs** in Agent activity to stop every queued or running
+tender search, including paused searches and lead verification. Cancellation is
+saved before the provider is contacted, so reload or Resume cannot restart a
+cancelled run. Submitted background responses are cancelled through the provider;
+already finished responses and saved notices are retained. If cancellation cannot
+be confirmed, the UI offers **Retry cancellation** and retains the airport lock
+until confirmation. Cancelled history can be deleted once provider cancellation
+is confirmed and the run holds no saved tender assessments.
+The cancellation update adds a `cancelled` run status and a server function;
+publishing it and applying the updated data schema require explicit approval.
+
 ## Development
 
 Prerequisites: supported Node.js 22.13 or 24 and npm. Project-local Node 24 and

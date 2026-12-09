@@ -25,6 +25,10 @@ export type AppFunctionsSchema = {
     input: { runId: string };
     output: { ok: false; message: string } | { ok: true; runId: string; state: 'running' | 'finished' };
   };
+  cancelTenderSearch: {
+    input: { runId: string };
+    output: { ok: false; message: string } | { ok: true; runId: string };
+  };
   verifyTenderLead: {
     input: { leadId: string };
     output: { ok: false; message: string } | { ok: true; runId: string };

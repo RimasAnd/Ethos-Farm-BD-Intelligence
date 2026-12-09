@@ -3,7 +3,7 @@ import { reportPartFields, type ReportParts } from './terminal-research.js';
 
 export const MAX_TENDER_AIRPORTS = 5;
 export const MAX_TENDER_SEARCHES = 20;
-export type TenderRunStatus = 'queued' | 'running' | 'completed' | 'partial' | 'failed';
+export type TenderRunStatus = 'queued' | 'running' | 'completed' | 'partial' | 'failed' | 'cancelled';
 export interface TenderBatchInput {
   batchId: string;
   airportIds: string[];
@@ -176,6 +176,7 @@ export function tenderLeadKey(airportId: string, sourceUrl: string): string {
 }
 export type TenderFailure = { ok: false; message: string };
 export type CreateTenderBatchResult = { ok: true; runIds: string[] } | TenderFailure;
+export type CancelTenderSearchResult = { ok: true; runId: string } | TenderFailure;
 export type AdvanceTenderSearchResult = { ok: true; runId: string; state: 'running' | 'finished' } | TenderFailure;
 export const tenderRunFields = [
   'id', 'batchId', 'airport_id', 'activeKey', 'airportName', 'iataCode', 'verticalsJson',

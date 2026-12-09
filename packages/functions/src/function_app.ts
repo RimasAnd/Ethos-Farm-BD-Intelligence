@@ -6,8 +6,8 @@ import {
   type FoundryContext,
   type StartResearchResult,
 } from './terminal-research.js';
-import { createTenderBatch, advanceTenderSearch, verifyTenderLead } from './tender-research.js';
-import type { CreateTenderBatchResult, AdvanceTenderSearchResult, VerifyTenderLeadResult } from '@rayfin-app/shared';
+import { createTenderBatch, advanceTenderSearch, cancelTenderSearch, verifyTenderLead } from './tender-research.js';
+import type { CreateTenderBatchResult, AdvanceTenderSearchResult, CancelTenderSearchResult, VerifyTenderLeadResult } from '@rayfin-app/shared';
 
 const udf = new UserDataFunctions();
 
@@ -15,6 +15,8 @@ udf.func('createTenderBatch',
   async (ctx: FoundryContext, requestJson: string): Promise<CreateTenderBatchResult> => createTenderBatch(ctx, requestJson), []);
 udf.func('advanceTenderSearch',
   async (ctx: FoundryContext, runId: string): Promise<AdvanceTenderSearchResult> => advanceTenderSearch(ctx, runId), []);
+udf.func('cancelTenderSearch',
+  async (ctx: FoundryContext, runId: string): Promise<CancelTenderSearchResult> => cancelTenderSearch(ctx, runId), []);
 udf.func('verifyTenderLead',
   async (ctx: FoundryContext, leadId: string): Promise<VerifyTenderLeadResult> => verifyTenderLead(ctx, leadId), []);
 

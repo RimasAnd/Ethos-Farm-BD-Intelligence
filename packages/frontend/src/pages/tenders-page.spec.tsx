@@ -4,10 +4,10 @@ import { tenderLeadKey } from '@rayfin-app/shared';
 import { AppNavigationContext } from '@/lib/navigation';
 import { TendersPage } from './tenders-page';
 
-const api = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), advance: vi.fn(), remove: vi.fn(), leads: vi.fn(), confirm: vi.fn(), dismiss: vi.fn(), restore: vi.fn() }));
+const api = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), advance: vi.fn(), cancel: vi.fn(), remove: vi.fn(), leads: vi.fn(), confirm: vi.fn(), dismiss: vi.fn(), restore: vi.fn() }));
 vi.mock('@/services/tenders.service', async importOriginal => ({
   runDeleteBlocker: (await importOriginal<typeof import('@/services/tenders.service')>()).runDeleteBlocker,
-  loadTenderWorkspace: api.load, createTenderBatch: api.create, advanceTenderSearch: api.advance,
+  loadTenderWorkspace: api.load, createTenderBatch: api.create, advanceTenderSearch: api.advance, cancelTenderSearch: api.cancel,
   loadTenderTracking: async () => new Map(), deleteTenderRun: api.remove,
   loadTenderLeads: api.leads, confirmTenderLead: api.confirm, dismissTenderLead: api.dismiss, restoreTenderLead: api.restore,
 }));
@@ -61,6 +61,59 @@ describe('Tenders workspace', () => {
     renderPage();
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeEnabled();
     expect(api.advance).not.toHaveBeenCalled();
+  });
+  it('cancels every paused and queued request, retains history and never resumes it after reload', async () => {
+    const runs = [{ ...base, status: 'running' }, { ...base, id: 'next', status: 'queued' }, { ...base, id: 'done', status: 'completed' }];
+    api.load.mockImplementation(async () => ({ notices: [], runs: runs.map(run => ({ ...run })) }));
+    api.cancel.mockImplementation(async (id: string) => { runs.find(run => run.id === id)!.status = 'cancelled'; });
+    const page = renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel all runs' }));
+    await waitFor(() => expect(api.cancel.mock.calls).toEqual([['run'], ['next']]));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Agent activity' })).toHaveTextContent('Search cancelled'));
+    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Tender run history' })).toHaveTextContent('Cancelled');
+    expect(api.advance).not.toHaveBeenCalled();
+    expect(api.remove).not.toHaveBeenCalled();
+    page.unmount();
+    renderPage();
+    await screen.findByRole('heading', { name: 'Tenders' });
+    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel all runs' })).toBeNull();
+    expect(api.advance).not.toHaveBeenCalled();
+  });
+  it('keeps cancelling other requests after one failure and offers an explicit retry', async () => {
+    const runs = [{ ...base, status: 'running' }, { ...base, id: 'next', status: 'queued' }];
+    api.load.mockImplementation(async () => ({ notices: [], runs: runs.map(run => ({ ...run })) }));
+    api.cancel.mockImplementation(async (id: string) => {
+      const run = runs.find(item => item.id === id)!;
+      run.status = 'cancelled';
+      if (id === 'run') { run.errorMessage = 'Provider unavailable.'; throw new Error(run.errorMessage); }
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel all runs' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Provider unavailable.');
+    expect(api.cancel).toHaveBeenCalledWith('next');
+    expect(screen.getByRole('button', { name: 'Retry cancellation' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    api.cancel.mockImplementation(async () => { runs[0]!.errorMessage = ''; });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry cancellation' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry cancellation' })).toBeNull());
+    expect(api.cancel.mock.calls).toEqual([['run'], ['next'], ['run']]);
+  });
+  it('allows cancellation while a check is in flight and ignores its late UI result', async () => {
+    const run = { ...base, status: 'running' };
+    api.load.mockImplementation(async () => ({ notices: [], runs: [{ ...run }] }));
+    let finish!: () => void;
+    api.advance.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+    api.cancel.mockImplementation(async () => { run.status = 'cancelled'; });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(api.advance).toHaveBeenCalledWith('run'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel all runs' }));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Agent activity' })).toHaveTextContent('Search cancelled'));
+    await act(async () => { finish(); });
+    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    expect(api.advance).toHaveBeenCalledTimes(1);
   });
   it('describes what the agent is doing in plain language and the final outcome', async () => {
     const report = { notices: [], leads: [{ title: 'Synthetic lead', reason: 'Synthetic reason.', sourceUrl: 'https://example.org/lead' }], sourcesChecked: [], limitations: [], summary: 'Synthetic saved report.' };

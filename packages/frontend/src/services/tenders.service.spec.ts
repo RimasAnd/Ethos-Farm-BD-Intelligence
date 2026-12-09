@@ -1,16 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { confirmTenderLead, loadTenderWorkspace } from './tenders.service';
+import { cancelTenderSearch, confirmTenderLead, loadTenderWorkspace, runDeleteBlocker, type SavedTenderRun } from './tenders.service';
 
-const api = vi.hoisted(() => ({ findFirst: vi.fn(), create: vi.fn(), runs: vi.fn(), notices: vi.fn() }));
+const api = vi.hoisted(() => ({ findFirst: vi.fn(), create: vi.fn(), runs: vi.fn(), notices: vi.fn(), cancel: vi.fn() }));
 vi.mock('@/lib/rayfin-client', () => ({
   getRayfinClient: async () => {
     const list = (items: () => unknown[]) => ({ where() { return this; }, orderBy() { return this; },
       first: () => ({ executePaginated: async () => ({ items: items(), hasNextPage: false }) }),
       findFirst: api.findFirst });
-    return { data: { TenderSearchRun: { select: () => list(api.runs) },
+    return { functions: { cancelTenderSearch: { invoke: api.cancel } }, data: { TenderSearchRun: { select: () => list(api.runs) },
       TenderNotice: { select: () => list(api.notices), create: api.create } } };
   },
 }));
+describe('tender cancellation', () => {
+  it('invokes cancellation and surfaces an unconfirmed provider stop', async () => {
+    api.cancel.mockResolvedValueOnce({ ok: false, message: 'Retry cancellation.' });
+    await expect(cancelTenderSearch('saved-run')).rejects.toThrow('Retry cancellation.');
+    expect(api.cancel).toHaveBeenCalledWith({ runId: 'saved-run' });
+    api.cancel.mockResolvedValueOnce({ ok: true, runId: 'saved-run' });
+    await expect(cancelTenderSearch('saved-run')).resolves.toBeUndefined();
+  });
+  it('allows deleting cancelled history only after cancellation is confirmed and no notice references it', () => {
+    const run = { id: 'saved-run', status: 'cancelled', errorMessage: 'Provider cancellation is pending.' } satisfies Pick<SavedTenderRun, 'id' | 'status' | 'errorMessage'>;
+    expect(runDeleteBlocker(run, [])).toContain('Retry cancellation');
+    expect(runDeleteBlocker({ ...run, errorMessage: '' }, [])).toBeNull();
+  });
+});
 
 const lead = {
   key: 'synthetic-key', airportId: '11111111-1111-4111-a111-111111111111', iataCode: 'XXX',

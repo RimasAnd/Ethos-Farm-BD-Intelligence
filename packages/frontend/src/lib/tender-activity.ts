@@ -9,6 +9,8 @@ export interface RunActivity { state: 'waiting' | 'working' | 'done' | 'stopped'
 export function describeRunActivity(run: ActivityRun, checking: boolean): RunActivity {
   const found = run.report ? `${run.report.notices.length} tender${run.report.notices.length === 1 ? '' : 's'} saved${run.report.leads.length ? `, ${run.report.leads.length} to verify` : ''}` : '';
   switch (run.status) {
+    case 'cancelled':
+      return { state: 'stopped', text: run.errorMessage ? `Cancellation needs attention — ${run.errorMessage}` : 'Cancelled — no further searches will run; saved results retained' };
     case 'queued':
       return { state: 'waiting', text: checking ? 'Waiting for its turn' : 'Waiting — resume checks to start' };
     case 'running':

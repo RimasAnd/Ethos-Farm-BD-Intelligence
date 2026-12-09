@@ -5,7 +5,7 @@ import {
   reportPartFields, parseTerminalResearchReport, validateKnowledge,
   type AdvanceTenderSearchResult, type CompanyKnowledgeEntryRecord, type CreateTenderBatchResult,
   type TenderNotice, type TenderSearchRunRecord, type TenderSearchReport, type KnowledgeVertical,
-  type AirportRecord, type VerifyTenderLeadResult,
+  type AirportRecord, type VerifyTenderLeadResult, type CancelTenderSearchResult,
 } from '@rayfin-app/shared';
 import { callFoundry, outputText, providerId, type FoundryContext } from './terminal-research.js';
 import { TENDER_AGENT_NAME, TENDER_AGENT_VERSION, leadPolicyFor } from './tender-agent.js';
@@ -62,10 +62,60 @@ function criteria(rows: CompanyKnowledgeEntryRecord[]): string {
   return result;
 }
 async function fail(ctx: FoundryContext, run: TenderSearchRunRecord, message: string): Promise<AdvanceTenderSearchResult> {
+  if (await wasCancelled(ctx, run.id)) return { ok: true, runId: run.id, state: 'finished' };
   await ctx.getDataClient().TenderSearchRun.update({ id: run.id }, {
     status: 'failed', activeKey: run.id, completedAt: new Date().toISOString(), errorMessage: message.slice(0, 1000),
   });
+  if (await cancellationRequested(ctx, run.id)) {
+    const cancelled = await cancelTenderSearch(ctx, run.id);
+    return cancelled.ok ? { ok: true, runId: run.id, state: 'finished' } : cancelled;
+  }
   return { ok: false, message };
+}
+async function wasCancelled(ctx: FoundryContext, runId: string): Promise<boolean> {
+  const current = await ctx.getDataClient().TenderSearchRun.select(['status']).where({ id: { eq: runId } }).findFirst();
+  return !current || current.status === 'cancelled' || await cancellationRequested(ctx, runId);
+}
+async function cancellationRequested(ctx: FoundryContext, runId: string): Promise<boolean> {
+  return !!await ctx.getDataClient().TenderSearchStep.select(['id']).where({ operationKey: { eq: `${runId}:cancel` } }).findFirst();
+}
+export async function cancelTenderSearch(ctx: FoundryContext, runId: string): Promise<CancelTenderSearchResult> {
+  if (typeof runId !== 'string' || !uuidPattern.test(runId)) return { ok: false, message: 'Choose a saved tender search.' };
+  const data = ctx.getDataClient();
+  const run = await data.TenderSearchRun.select([...tenderRunFields]).where({ id: { eq: runId } }).findFirst();
+  if (!run) return { ok: false, message: 'The saved tender search was not found.' };
+  if (['completed', 'partial', 'failed'].includes(run.status) && !await cancellationRequested(ctx, runId)) return { ok: true, runId };
+  // The immutable marker survives any in-flight checker writing an older run status.
+  await claimMarker(ctx, `${runId}:cancel`);
+  await data.TenderSearchRun.update({ id: runId }, { status: 'cancelled', errorMessage: 'Provider cancellation is pending.' });
+  const problem = async (message: string): Promise<CancelTenderSearchResult> => {
+    await data.TenderSearchRun.update({ id: runId }, { errorMessage: message.slice(0, 1000) });
+    return { ok: false, message };
+  };
+  const steps = await all(data.TenderSearchStep.select(['operationKey', 'responseId', 'createdAt'])
+    .where({ operationKey: { startsWith: `${runId}:` } }).orderBy({ id: 'asc' }), 100);
+  const submissions = steps.filter(step => /^\d+$/.test(step.operationKey.split(':')[1] ?? ''));
+  const ids = new Set([run.responseId, ...submissions.map(step => step.responseId)].filter(Boolean));
+  for (const id of ids) {
+    if (!providerPattern.test(id)) return problem('Invalid saved provider identifier. Further launches are stopped, but provider cancellation could not be confirmed.');
+    const current = await callFoundry(ctx, `/openai/v1/responses/${id}`);
+    if (!current.ok) return problem(`${current.message} Further launches are stopped. Retry cancellation to confirm the provider has stopped.`);
+    if (providerId(current.body) !== id || !isObject(current.body)) return problem('The provider returned an invalid cancellation status. Retry cancellation.');
+    if (['completed', 'incomplete', 'failed', 'cancelled'].includes(String(current.body.status))) continue;
+    const result = await callFoundry(ctx, `/openai/v1/responses/${id}/cancel`, '{}');
+    if (!result.ok) return problem(`${result.message} Further launches are stopped. Retry cancellation to confirm the provider has stopped.`);
+    if (providerId(result.body) !== id || !isObject(result.body) ||
+        !['completed', 'incomplete', 'failed', 'cancelled'].includes(String(result.body.status))) {
+      return problem('The provider has not confirmed cancellation yet. Further launches are stopped. Retry cancellation.');
+    }
+  }
+  if (submissions.some(step => !step.responseId)) {
+    return problem('A provider submission has no confirmed response identifier yet. Further launches are stopped. Retry cancellation; if this persists, ask an administrator to check provider activity.');
+  }
+  await data.TenderSearchRun.update({ id: runId }, {
+    status: 'cancelled', activeKey: runId, completedAt: new Date().toISOString(), errorMessage: '',
+  });
+  return { ok: true, runId };
 }
 async function queueRun(
   ctx: FoundryContext, batchId: string, airport: Pick<AirportRecord, 'id' | 'name' | 'iataCode'>,
@@ -75,7 +125,7 @@ async function queueRun(
   const id = stableId(`${batchId}:${airport.id}`);
   if (await data.TenderSearchRun.select(['id']).where({ id: { eq: id } }).findFirst()) return id;
   const active = await data.TenderSearchRun.select(['id']).where({ activeKey: { eq: airport.id } }).findFirst();
-  if (active) throw new TenderReportError(`${airport.iataCode} already has a queued or running search. Resume it in run history before starting another.`);
+  if (active) throw new TenderReportError(`${airport.iataCode} already has a search awaiting completion or cancellation. Resume its checks or retry cancellation before starting another.`);
   if (!terminalIds.length) throw new TenderReportError('Each selected airport must have a selected terminal.');
   const terminalIdsJson = JSON.stringify(terminalIds);
   if (terminalIdsJson.length > 4000) throw new TenderReportError('Select fewer terminals for this airport.');
@@ -213,6 +263,7 @@ function citedUrls(body: unknown, urls: Set<string>): void {
 async function persistNotices(ctx: FoundryContext, run: TenderSearchRunRecord, report: TenderSearchReport) {
   const data = ctx.getDataClient();
   for (const notice of report.notices) {
+    if (await wasCancelled(ctx, run.id)) return;
     const noticeKey = noticeIdentity(run.airport_id, notice);
     const existing = await data.TenderNotice.select(['id', 'noticeKey', 'firstSeenAt', 'lastCheckedAt'])
       .where({ airport_id: { eq: run.airport_id }, sourceUrl: { eq: notice.sourceUrl } }).findFirst() ??
@@ -241,6 +292,7 @@ async function persistNotices(ctx: FoundryContext, run: TenderSearchRunRecord, r
 }
 async function submitOnce(ctx: FoundryContext, run: TenderSearchRunRecord, step: number, body: string, operationKey = `${run.id}:${step}`): Promise<AdvanceTenderSearchResult> {
   const data = ctx.getDataClient();
+  if (await wasCancelled(ctx, run.id)) return { ok: true, runId: run.id, state: 'finished' };
   let claimed = false;
   let operation = await data.TenderSearchStep.select(['id', 'createdAt', 'responseId']).where({ operationKey: { eq: operationKey } }).findFirst();
   if (!operation) {
@@ -255,7 +307,7 @@ async function submitOnce(ctx: FoundryContext, run: TenderSearchRunRecord, step:
   if (operation.responseId) {
     const current = await data.TenderSearchRun.select(['status', 'step']).where({ id: { eq: run.id } }).findFirst();
     if (!current) return { ok: false, message: 'The saved tender search no longer exists.' };
-    if (['completed', 'partial', 'failed'].includes(current.status)) return { ok: true, runId: run.id, state: 'finished' };
+    if (['completed', 'partial', 'failed', 'cancelled'].includes(current.status)) return { ok: true, runId: run.id, state: 'finished' };
     if (current.step >= step && run.responseId) return { ok: true, runId: run.id, state: 'running' };
     await data.TenderSearchRun.update({ id: run.id }, { responseId: operation.responseId, step, status: 'running' });
     return { ok: true, runId: run.id, state: 'running' };
@@ -266,12 +318,24 @@ async function submitOnce(ctx: FoundryContext, run: TenderSearchRunRecord, step:
     }
     return { ok: true, runId: run.id, state: 'running' };
   }
+  if (await wasCancelled(ctx, run.id)) {
+    await data.TenderSearchStep.delete({ id: operation.id });
+    return { ok: true, runId: run.id, state: 'finished' };
+  }
   const result = await callFoundry(ctx, '/openai/v1/responses', body);
   if (!result.ok) return fail(ctx, run, `${result.message} No duplicate submission will be attempted automatically.`);
   const responseId = providerId(result.body);
   if (!responseId) return fail(ctx, run, 'The tender provider returned no valid response identifier.');
   await data.TenderSearchStep.update({ id: operation.id }, { responseId });
+  if (await wasCancelled(ctx, run.id)) {
+    const cancelled = await cancelTenderSearch(ctx, run.id);
+    return cancelled.ok ? { ok: true, runId: run.id, state: 'finished' } : cancelled;
+  }
   await data.TenderSearchRun.update({ id: run.id }, { responseId, step, status: 'running' });
+  if (await cancellationRequested(ctx, run.id)) {
+    const cancelled = await cancelTenderSearch(ctx, run.id);
+    return cancelled.ok ? { ok: true, runId: run.id, state: 'finished' } : cancelled;
+  }
   return { ok: true, runId: run.id, state: 'running' };
 }
 const officialKey = (runId: string, step: number) => `${runId}:official:${step}`;
@@ -325,6 +389,7 @@ async function retryRateLimited(ctx: FoundryContext, run: TenderSearchRunRecord,
   }
   // The newest retry is not the response that failed: link it, or let submitOnce wait for or time out its claim.
   if (latest && latest.responseId && latest.responseId !== run.responseId) {
+    if (await wasCancelled(ctx, run.id)) return { ok: true, runId: run.id, state: 'finished' };
     await ctx.getDataClient().TenderSearchRun.update({ id: run.id }, { responseId: latest.responseId, status: 'running' });
     return { ok: true, runId: run.id, state: 'running' };
   }
@@ -444,8 +509,12 @@ export async function advanceTenderSearch(ctx: FoundryContext, runId: string): P
   const data = ctx.getDataClient();
   const run = await data.TenderSearchRun.select([...tenderRunFields]).where({ id: { eq: runId } }).findFirst();
   if (!run) return { ok: false, message: 'The saved tender search was not found.' };
+  if (run.status !== 'cancelled' && await cancellationRequested(ctx, runId)) {
+    const cancelled = await cancelTenderSearch(ctx, runId);
+    return cancelled.ok ? { ok: true, runId, state: 'finished' } : cancelled;
+  }
   if (run.status === 'failed') return { ok: false, message: run.errorMessage };
-  if (['completed', 'partial'].includes(run.status)) return { ok: true, runId, state: 'finished' };
+  if (['completed', 'partial', 'cancelled'].includes(run.status)) return { ok: true, runId, state: 'finished' };
   if (Date.now() - new Date(run.requestedAt).getTime() > 6 * 60 * 60_000) return fail(ctx, run, 'This queued/search job is older than six hours. Create a fresh batch for current procurement dates.');
   try {
     if (!run.responseId) {
@@ -483,6 +552,7 @@ export async function advanceTenderSearch(ctx: FoundryContext, runId: string): P
     if (!response.ok) return response;
     if (!isObject(response.body)) return fail(ctx, run, 'The provider returned an invalid response.');
     const body = response.body;
+    if (await wasCancelled(ctx, run.id)) return { ok: true, runId, state: 'finished' };
     const matchesAgent = (item: Record<string, unknown>) => isObject(item.agent_reference) &&
       item.agent_reference.name === TENDER_AGENT_NAME && String(item.agent_reference.version) === run.agentVersion;
     if (!matchesAgent(body)) return fail(ctx, run, 'The response does not match the saved tender agent version.');
@@ -504,16 +574,22 @@ export async function advanceTenderSearch(ctx: FoundryContext, runId: string): P
       ancestor = previous.body;
     }
     const finish = async (report: TenderSearchReport): Promise<AdvanceTenderSearchResult> => {
+      if (await wasCancelled(ctx, run.id)) return { ok: true, runId, state: 'finished' };
       const currentNotices = report.notices.filter(notice => !notice.submissionDeadline || notice.submissionDeadline >= new Date().toISOString().slice(0, 10));
       if (currentNotices.length !== report.notices.length) {
         report.notices = currentNotices;
         report.limitations = [...report.limitations.slice(0, 9), 'A notice deadline passed before this report was saved and was excluded.'];
       }
       await persistNotices(ctx, run, report);
+      if (await wasCancelled(ctx, run.id)) return { ok: true, runId, state: 'finished' };
       await data.TenderSearchRun.update({ id: run.id }, {
         ...encodeResearchReport(JSON.stringify(report)), status: report.coverage === 'searched' ? 'completed' : 'partial',
         activeKey: run.id, completedAt: new Date().toISOString(), errorMessage: '',
       });
+      if (await cancellationRequested(ctx, runId)) {
+        const cancelled = await cancelTenderSearch(ctx, runId);
+        return cancelled.ok ? { ok: true, runId, state: 'finished' } : cancelled;
+      }
       return { ok: true, runId, state: 'finished' };
     };
     const incompleteReason = isObject(body.incomplete_details) ? body.incomplete_details.reason : null;

@@ -29,6 +29,7 @@ function state(lead: LeadCandidate, decision: TenderLeadRecord | undefined, runs
   if (decision.status === 'dismissed') return { kind: 'dismissed' };
   const run = runs.find(item => item.id === decision.verificationRunId);
   if (!run) return { kind: 'pending' };
+  if (run.status === 'cancelled') return { kind: 'failed', message: run.errorMessage || 'The verification run was cancelled.' };
   if (run.status === 'queued' || run.status === 'running') return { kind: 'verifying', runId: run.id };
   if (run.status === 'failed' || !run.report) return { kind: 'failed', message: run.errorMessage || 'The verification run saved no report.' };
   const urls = new Set(run.report.notices.map(notice => notice.sourceUrl));

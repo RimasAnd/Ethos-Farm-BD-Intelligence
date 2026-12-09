@@ -79,6 +79,10 @@ export async function advanceTenderSearch(runId: string): Promise<void> {
   const result = await (await getRayfinClient()).functions.advanceTenderSearch.invoke({ runId });
   if (!result.ok) throw new Error(result.message);
 }
+export async function cancelTenderSearch(runId: string): Promise<void> {
+  const result = await (await getRayfinClient()).functions.cancelTenderSearch.invoke({ runId });
+  if (!result.ok) throw new Error(result.message);
+}
 
 type LeadSnapshot = Pick<LeadCandidate, 'key' | 'airportId' | 'iataCode' | 'airportName' | 'runId' | 'title' | 'reason' | 'sourceUrl'>;
 const leadRow = (row: Dated<TenderLeadRecord, 'updatedAt'>): TenderLeadRecord => ({ ...row, updatedAt: new Date(row.updatedAt).toISOString() });
@@ -167,7 +171,8 @@ export async function deleteTenderNote(id: string): Promise<void> {
 }
 
 /** Why a saved search cannot be deleted, or null when it can. */
-export function runDeleteBlocker(run: TenderSearchRunRecord, notices: readonly TenderNoticeRecord[]): string | null {
+export function runDeleteBlocker(run: Pick<TenderSearchRunRecord, 'id' | 'status' | 'errorMessage'>, notices: readonly TenderNoticeRecord[]): string | null {
+  if (run.status === 'cancelled' && run.errorMessage) return 'Retry cancellation before deleting this search.';
   if (run.status === 'queued' || run.status === 'running') return 'Searches still in progress cannot be deleted.';
   const kept = notices.filter(notice => notice.lastRunId === run.id).length;
   return kept ? `Holds the latest assessment for ${kept} saved tender${kept === 1 ? '' : 's'}.` : null;
@@ -175,10 +180,11 @@ export function runDeleteBlocker(run: TenderSearchRunRecord, notices: readonly T
 export async function deleteTenderRun(run: TenderSearchRunRecord): Promise<void> {
   const client = await getRayfinClient();
   const [current, referenced] = await Promise.all([
-    client.data.TenderSearchRun.select(['id', 'status']).where({ id: { eq: run.id } }).findFirst(),
+    client.data.TenderSearchRun.select(['id', 'status', 'errorMessage']).where({ id: { eq: run.id } }).findFirst(),
     client.data.TenderNotice.select(['id']).where({ lastRunId: { eq: run.id } }).findFirst(),
   ]);
   if (!current) return;
+  if (current.status === 'cancelled' && current.errorMessage) throw new Error('Retry cancellation before deleting this search.');
   if (current.status === 'queued' || current.status === 'running') throw new Error('This search is still in progress and cannot be deleted.');
   if (referenced) throw new Error('This search holds the latest assessment for a saved tender and cannot be deleted.');
   const steps = await readAll(client.data.TenderSearchStep.select(['id']).where({ operationKey: { startsWith: `${run.id}:` } }).orderBy({ id: 'asc' }));

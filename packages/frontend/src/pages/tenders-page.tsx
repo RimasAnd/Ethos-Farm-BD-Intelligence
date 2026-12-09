@@ -3,14 +3,14 @@ import {
   airportRegions, airportRegionLabels, isManualTender, passengerSizeBands, passengerSizeLabels, knowledgeVerticals,
   MAX_TENDER_AIRPORTS, MAX_TENDER_SEARCHES, type KnowledgeVertical, type ManualTenderNotice, type TenderLeadRecord, type TenderTrackingRecord,
 } from '@rayfin-app/shared';
-import { ChevronDown, Pause, Play, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ChevronDown, Pause, Play, RefreshCw, Search, Square, Trash2 } from 'lucide-react';
 import { emptyFilters, filterAirports, terminalDisplayName, type AirportFilters } from '@/lib/airport-database';
 import { useAppNavigation } from '@/lib/navigation';
 import { describeRunActivity } from '@/lib/tender-activity';
 import { researchDate } from '@/lib/terminal-research';
 import { errorText, loadAirportDatabase, type DatabaseAirport } from '@/services/airport-database.service';
 import {
-  advanceTenderSearch, confirmTenderLead, createTenderBatch, deleteTenderRun, dismissTenderLead, loadTenderLeads, loadTenderTracking, loadTenderWorkspace,
+  advanceTenderSearch, cancelTenderSearch, confirmTenderLead, createTenderBatch, deleteTenderRun, dismissTenderLead, loadTenderLeads, loadTenderTracking, loadTenderWorkspace,
   restoreTenderLead, runDeleteBlocker, type SavedTenderRun, type SavedTenderNotice,
 } from '@/services/tenders.service';
 import { tenderButton } from '@/lib/tender-format';
@@ -23,7 +23,7 @@ const control = 'w-full rounded-md border border-border bg-background px-300 py-
 const disclosure = 'cursor-pointer rounded-sm text-200 font-semibold focus-visible:outline-2 focus-visible:outline-primary';
 const airportPageSize = 5;
 const historyPageSize = 10;
-const runStatusLabels: Record<SavedTenderRun['status'], string> = { queued: 'Queued', running: 'Running', completed: 'Completed', partial: 'Partial', failed: 'Failed' };
+const runStatusLabels: Record<SavedTenderRun['status'], string> = { queued: 'Queued', running: 'Running', completed: 'Completed', partial: 'Partial', failed: 'Failed', cancelled: 'Cancelled' };
 type Workspace = { runs: SavedTenderRun[]; notices: SavedTenderNotice[] };
 export function TendersPage() {
   const [airports, setAirports] = useState<DatabaseAirport[]>([]);
@@ -36,6 +36,7 @@ export function TendersPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [resultQuery, setResultQuery] = useState('');
@@ -58,6 +59,7 @@ export function TendersPage() {
   const { openTender, openTerminal } = useAppNavigation();
   const alive = useRef(false);
   const polling = useRef(false);
+  const stopRequested = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -76,7 +78,7 @@ export function TendersPage() {
       polling.current = true;
       try {
         const fresh = await loadTenderWorkspace();
-        if (stopped) return;
+        if (stopped || stopRequested.current) return;
         setWorkspace(fresh);
         setLastCheckedAt(Date.now());
         const active = [...fresh.runs].reverse().find(run => run.status === 'running') ??
@@ -110,8 +112,9 @@ export function TendersPage() {
   const selectedTerminals = selectedAirports.flatMap(airport => airport.terminals);
   const selectedRun = workspace.runs.find(run => run.id === selectedRunId);
   const queued = workspace.runs.filter(run => ['queued', 'running'].includes(run.status));
+  const cancellable = workspace.runs.filter(run => ['queued', 'running'].includes(run.status) || (run.status === 'cancelled' && run.errorMessage));
   const trackedRuns = workspace.runs.filter(run => trackedRunIds.includes(run.id));
-  const activityRuns = [...(trackedRuns.length ? trackedRuns : queued)].reverse();
+  const activityRuns = [...(trackedRuns.length ? trackedRuns : cancellable)].reverse();
   const airportById = useMemo(() => new Map(airports.map(airport => [airport.id, airport])), [airports]);
   const historyPages = Math.max(1, Math.ceil(workspace.runs.length / historyPageSize));
   const safeHistoryPage = Math.min(historyPage, historyPages - 1);
@@ -163,8 +166,31 @@ export function TendersPage() {
     } finally { if (alive.current) setDeletingRunId(null); }
   }
   function resume() {
+    stopRequested.current = false;
     setTrackedRunIds(queued.map(run => run.id));
     setError(''); setChecking(true);
+  }
+  async function cancelRuns() {
+    stopRequested.current = true;
+    setChecking(false); setCancelling(true); setError('');
+    const failures: string[] = [];
+    try {
+      const fresh = await loadTenderWorkspace();
+      const targets = fresh.runs.filter(run => ['queued', 'running'].includes(run.status) || (run.status === 'cancelled' && run.errorMessage));
+      if (alive.current) setTrackedRunIds(targets.map(run => run.id));
+      for (const run of targets) {
+        try { await cancelTenderSearch(run.id); }
+        catch (reason) { failures.push(`${run.iataCode}: ${errorText(reason)}`); }
+      }
+      const saved = await loadTenderWorkspace();
+      if (alive.current) setWorkspace(saved);
+    } catch (reason) { failures.push(`Saved-state refresh failed: ${errorText(reason)}`); }
+    finally {
+      if (alive.current) {
+        setCancelling(false);
+        if (failures.length) setError(`Cancellation needs attention: ${failures.join(' ')}`);
+      }
+    }
   }
   const resultRows = useMemo(() => {
     const needle = resultQuery.trim().toLowerCase();
@@ -185,6 +211,7 @@ export function TendersPage() {
     setTerminalIds([]); setConfirming(false);
   }
   async function start() {
+    stopRequested.current = false;
     setBusy(true); setError('');
     try {
       const effectiveTerminals = selectedAirports.flatMap(airport => {
@@ -216,13 +243,18 @@ export function TendersPage() {
       </button>
     </header>
     {error && <div role="alert" className="rounded-md border border-destructive p-300">{error}<button className={`${tenderButton} ml-300`} onClick={() => { setError(''); setAttempt(n => n + 1); }} type="button">Refresh saved state</button></div>}
-    {(busy || queued.length > 0 || trackedRuns.length > 0) && <section aria-label="Agent activity" className="grid gap-200 rounded-lg border border-primary bg-card p-300 text-200">
+    {(busy || cancelling || cancellable.length > 0 || trackedRuns.length > 0) && <section aria-label="Agent activity" className="grid gap-200 rounded-lg border border-primary bg-card p-300 text-200">
       <div className="flex flex-wrap items-center justify-between gap-200">
-        <p role="status"><strong>{busy ? 'Saving the search batch' : checking ? 'Agent is working' : queued.length ? 'Checks paused' : 'Search finished'}</strong>
+        <p role="status"><strong>{cancelling ? 'Cancelling runs' : busy ? 'Saving the search batch' : checking ? 'Agent is working' : queued.length ? 'Checks paused' : cancellable.length ? 'Cancellation needs attention' : trackedRuns.some(run => run.status === 'cancelled') ? 'Search cancelled' : 'Search finished'}</strong>
           {!!activityRuns.length && <span className="text-muted-foreground"> · {activityRuns.filter(run => !['queued', 'running'].includes(run.status)).length} of {activityRuns.length} airports done</span>}
           {checking && lastCheckedAt !== null && <span className="text-muted-foreground"> · updated {new Date(lastCheckedAt).toLocaleTimeString()}</span>}</p>
-        {checking ? <button className={tenderButton} type="button" onClick={() => setChecking(false)}><Pause aria-hidden="true" className="icon-size-200" />Pause</button>
-          : !!queued.length && !busy && <button className={tenderButton} type="button" onClick={resume}><Play aria-hidden="true" className="icon-size-200" />Resume</button>}
+        <div className="flex flex-wrap gap-200">
+          {checking ? <button className={tenderButton} type="button" onClick={() => setChecking(false)}><Pause aria-hidden="true" className="icon-size-200" />Pause</button>
+            : !!queued.length && !busy && <button className={tenderButton} type="button" disabled={cancelling} onClick={resume}><Play aria-hidden="true" className="icon-size-200" />Resume</button>}
+          {(cancellable.length > 0 || cancelling) && <button className={tenderButton} type="button" disabled={busy || cancelling} onClick={() => { void cancelRuns(); }}>
+            <Square aria-hidden="true" className="icon-size-200" />{cancelling ? 'Cancelling…' : cancellable.some(run => run.status === 'cancelled') ? 'Retry cancellation' : 'Cancel all runs'}
+          </button>}
+        </div>
       </div>
       <ul className="grid gap-100">{activityRuns.map(run => {
         const activity = describeRunActivity(run, checking);
@@ -233,6 +265,7 @@ export function TendersPage() {
         </li>;
       })}</ul>
       {(checking || queued.length > 0) && <p className="text-muted-foreground">Keep this page open while the agent works. Each airport takes a few minutes.</p>}
+      {cancellable.length > 0 && <p className="text-muted-foreground">Cancel all runs stops every queued search and requests cancellation of submitted work. Saved results and history are retained.</p>}
     </section>}
     <div id="tender-search-panel" hidden={!scopeOpen}>
       <section aria-labelledby="tender-scope" className="grid gap-300 rounded-lg border border-border bg-card p-300">
@@ -278,10 +311,10 @@ export function TendersPage() {
             <p className="text-200 text-muted-foreground">{terminalIds.length ? `${terminalIds.length} specific terminal selections; all terminals at other airports` : 'All terminals at selected airports'}</p>
             {!!airportIds.length && <button className="justify-self-start text-200 text-primary underline focus-visible:outline-2 focus-visible:outline-primary" type="button" onClick={() => { setAirportIds([]); setTerminalIds([]); setConfirming(false); }}>Clear selected airports</button>}
             <p className="text-200 text-muted-foreground">Paid search · up to {MAX_TENDER_SEARCHES} web searches per airport.</p>
-            {!confirming ? <button className={`${tenderButton} bg-primary text-primary-foreground`} disabled={!airportIds.length || !verticals.length || busy || checking}
+            {!confirming ? <button className={`${tenderButton} bg-primary text-primary-foreground`} disabled={!airportIds.length || !verticals.length || busy || checking || cancelling}
               type="button" onClick={() => setConfirming(true)}><Search aria-hidden="true" className="icon-size-200" />Review this batch</button>
               : <div className="grid gap-200"><p className="text-200">Start paid discovery for {selectedAirports.map(a => a.iataCode).join(', ')} · {verticals.length} verticals?</p>
-                <button className={`${tenderButton} bg-primary text-primary-foreground`} disabled={busy || checking} onClick={() => { void start(); }} type="button">{busy ? 'Saving batch…' : 'Confirm & start discovery'}</button>
+                <button className={`${tenderButton} bg-primary text-primary-foreground`} disabled={busy || checking || cancelling} onClick={() => { void start(); }} type="button">{busy ? 'Saving batch…' : 'Confirm & start discovery'}</button>
                 <button className={tenderButton} disabled={busy} onClick={() => setConfirming(false)} type="button">Cancel batch</button></div>}
           </aside>
           </div>

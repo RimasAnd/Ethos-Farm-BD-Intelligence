@@ -44,6 +44,13 @@
   --color-border: #dce4e9; /* default border */
   --color-input: #c7d2db; /* input field borders */
   --color-ring: #176f60; /* focus rings */
+  --color-sidebar: #142a43;
+  --color-sidebar-foreground: #eaf0f6;
+  --color-sidebar-muted: #b7c5d2;
+  --color-sidebar-hover: #203b55;
+  --color-sidebar-active: #24425e;
+  --color-sidebar-accent: #79d8c2;
+  --color-sidebar-border: #365064;
 
   --radius-none: 0;
   --radius-sm: 2px;

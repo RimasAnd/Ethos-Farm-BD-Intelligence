@@ -4,6 +4,12 @@ An initial Microsoft Fabric App for business development intelligence, focused
 on aviation procurement and commercial opportunities. The application uses the
 Rayfin Universal App scaffold with a React, TypeScript and Vite frontend.
 
+The interface is named **BP APP**. The top-left identity shows
+a UTC date-based build version (`vYYYYMMDD.HHmmss`) and its exact UTC build time.
+Vite stamps these into each build automatically; refreshing the page does not
+change them. Release details move into the top bar when the sidebar is collapsed
+or the screen is narrow. This is the app build version, not the research agent version.
+
 ## Current phase
 
 The **Airports database** page lists 379 passenger airports and 667
@@ -57,12 +63,22 @@ completion percentages. Partial and failed outcomes stay explicit. Run summaries
 source coverage, limitations and lead explanations expand on demand. Items under
 **Needs verification** may be real tenders whose details or current status the
 agent could not confirm; they are not automatically promoted into the register.
+New searches require a specific procurement (named title, buyer and service
+scope) for leads; generic portals and site home pages remain in sources checked.
+Because the provider's web search often returns search-result abstracts rather
+than full page text, a specific procurement quoted only from a cited search
+result is kept as a lead labelled "Seen in web-search results only". Known
+expired, closed or awarded leads are excluded, and an expired notice is dropped
+individually rather than discarding the whole report. Specific prospects with an
+unknown deadline remain explicitly unverified and need manual checks. Older
+saved searches retain their original rules and results. Automated checks cannot
+guarantee a lead is still open.
 
 The separate `ethos-terminal-tender-researcher` uses the existing
 `Kimi-K3.1-Pro` deployment and public web search. This reuses the already tested
 model/tool combination; it is not a claim that model comparisons were performed.
-There is no direct procurement API, portal login or guaranteed exhaustive
-coverage. Search terms use public airport names and generic service terms, not
+There is no portal login or guaranteed exhaustive coverage. Search terms use
+public airport names and generic service terms, not
 company notes. Each airport is limited to 20 web-search calls across bounded
 continuations, plus a no-search formatting retry. These limits are not a
 currency-denominated spending cap.
@@ -75,6 +91,12 @@ amendments. Missing dates remain unknown; publication, submission deadline and
 contract dates are separate. Exact deadline wording preserves known times and
 zones. Expired deadlines are labelled on display and excluded by the default
 register filter; historical records and dated reports remain accessible.
+
+The public UK Find a Tender API can supplement records identified during a
+search. An active notice without a submission deadline is not assumed to be
+currently open; it may remain a lead when sufficient evidence is available.
+If a final review reaches its output token limit, the earlier validated report
+is retained with the limitation disclosed.
 
 Relevance is service fit /50, airport or terminal scope /20, source evidence /20
 and timing clarity /10. It is not win probability or bid eligibility. Assessments

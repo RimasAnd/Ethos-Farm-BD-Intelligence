@@ -14,6 +14,8 @@ import license from 'rollup-plugin-license';
 import { resolve } from 'path';
 
 const projectRoot = process.env.PROJECT_ROOT || import.meta.dirname;
+const builtAt = new Date().toISOString();
+const buildVersion = builtAt.slice(0, 19).replace(/[-:]/g, '').replace('T', '.');
 
 // Dev-only middleware: makes the local Vite server compatible with browsers that
 // enforce Local Network Access (LNA) checks when a public origin (the Fabric portal)
@@ -50,6 +52,10 @@ const localNetworkAccessPlugin: PluginOption = {
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(buildVersion),
+    __APP_BUILT_AT__: JSON.stringify(builtAt),
+  },
   plugins: [
     react({
       // Rayfin entities use TC39 Stage-3 decorators, which SWC rejects by

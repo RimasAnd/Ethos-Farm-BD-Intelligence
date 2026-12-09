@@ -19,6 +19,7 @@ export interface OfficialTender {
   procedure: string;
   publishedDate: string;
   submissionDeadline: string | null;
+  submissionDeadlineInstant: string | null;
   deadlineText: string;
   contractStartDate: string | null;
   contractEndDate: string | null;
@@ -100,6 +101,7 @@ export function parseOfficialTender(noticeId: string, body: unknown): OfficialTe
     stage: tags.includes('planning') && !tags.includes('tender') ? 'upcoming' : 'open',
     description: str(tender.description, 1500), procedure: str(tender.procurementMethodDetails, 200),
     publishedDate, submissionDeadline: deadlineIso ? londonDate(deadlineIso) : null,
+    submissionDeadlineInstant: /(?:Z|[+-]\d{2}:\d{2})$/i.test(deadlineIso) && Number.isFinite(Date.parse(deadlineIso)) ? deadlineIso : null,
     deadlineText: deadlineIso && londonDate(deadlineIso) ? londonDeadline(deadlineIso) : '',
     contractStartDate: startIso ? londonDate(startIso) : null, contractEndDate: endIso ? londonDate(endIso) : null,
     contractDurationDays: typeof duration === 'number' ? duration : null,
@@ -128,7 +130,15 @@ export async function lookupOfficialTender(noticeId: string): Promise<OfficialLo
 export function isLiveOfficialTender(tender: OfficialTender, asOf: string): boolean {
   const day = asOf.slice(0, 10);
   return ['active', 'planning', 'planned'].includes(tender.status) &&
-    (!tender.submissionDeadline || tender.submissionDeadline >= day) && tender.publishedDate <= day;
+    !isClosedOfficialTender(tender, asOf) && tender.publishedDate <= day &&
+    (tender.status !== 'active' || tender.stage === 'upcoming' || !!tender.submissionDeadline);
+}
+
+export function isClosedOfficialTender(tender: OfficialTender, asOf: string): boolean {
+  return ['complete', 'cancelled', 'unsuccessful', 'withdrawn'].includes(tender.status) ||
+    (!!tender.submissionDeadline && tender.submissionDeadline < asOf.slice(0, 10)) ||
+    (!!tender.submissionDeadlineInstant && Number.isFinite(Date.parse(asOf)) &&
+      Date.parse(tender.submissionDeadlineInstant) < Date.parse(asOf));
 }
 
 /** Official dates and identifiers always override the agent's copy for Find a Tender notices. */

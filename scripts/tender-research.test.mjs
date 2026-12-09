@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
 import { advanceTenderSearch, noticeIdentity, qualifyTenderLeads } from '../packages/functions/dist/tender-research.js';
-import { decodeResearchReport, parseTenderReport } from '../packages/shared/dist/index.js';
+import { isClosedOfficialTender, parseOfficialTender } from '../packages/functions/dist/find-a-tender.js';
+import { decodeResearchReport, encodeResearchReport, parseTenderReport } from '../packages/shared/dist/index.js';
 
 afterEach(() => mock.restoreAll());
 
@@ -116,9 +117,9 @@ function officialPackage(status = 'active', endDate = '2099-01-08T12:00:00Z') {
     tender: { id: 'SYN-1', title: 'Synthetic official retail analytics', status, description: 'Synthetic official description.',
       tenderPeriod: { endDate }, lots: [{ contractPeriod: { durationInDays: 720 } }] } }] };
 }
-async function officialRun(report, { status, endDate } = {}) {
+async function officialRun(report, { status, endDate, version = '1' } = {}) {
   const run = { id: runId, airport_id: airportId, batchId: runId, airportName: 'Synthetic airport', iataCode: 'XXX',
-    requestedAt: new Date().toISOString(), status: 'running', responseId, step: 0, agentVersion: '1',
+    requestedAt: new Date().toISOString(), status: 'running', responseId, step: 0, agentVersion: version,
     verticalsJson: '["people"]', terminalIdsJson: JSON.stringify([terminalId]),
     criteriaJson: JSON.stringify([{ id: knowledgeId }]), reportJson: '' };
   const posts = [], creates = [], stepCreates = [], updates = [];
@@ -131,7 +132,7 @@ async function officialRun(report, { status, endDate } = {}) {
   mock.method(globalThis, 'fetch', async (url, options) => {
     if (String(url).includes('ocdsReleasePackages/123456-2099')) return Response.json(officialPackage(status, endDate));
     if (options?.method === 'POST') { posts.push(JSON.parse(options.body)); return Response.json({ id: 'resp_999999999999999' }); }
-    return Response.json({ agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' }, status: 'completed',
+    return Response.json({ agent_reference: { name: 'ethos-terminal-tender-researcher', version }, status: 'completed',
       output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(report), annotations: [] }] }] });
   });
   const result = await advanceTenderSearch(ctx, runId);
@@ -158,6 +159,7 @@ test('a Find a Tender lead triggers one no-search review with the official recor
   assert.equal(posts[0].tool_choice, 'none');
   assert.equal(posts[0].previous_response_id, responseId);
   assert.match(posts[0].input, /"submissionDeadline":"2099-01-08"/);
+  assert.match(posts[0].input, /compact valid JSON immediately, with concise reasons/);
   assert.ok(stepCreates.some(step => step.operationKey === `${runId}:official:1`));
 });
 test('a Find a Tender notice is saved with official dates without a provider citation', async () => {
@@ -169,6 +171,16 @@ test('a Find a Tender notice is saved with official dates without a provider cit
   assert.equal(creates[0].publishedDate, '2026-01-06');
   assert.equal(creates[0].submissionDeadline, '2099-01-08');
 });
+test('an active official record without a deadline remains a lead, not a confirmed open notice', async () => {
+  const { result, creates, updates } = await officialRun(officialReport([officialNotice]), { endDate: null });
+  assert.equal(result.state, 'finished');
+  assert.equal(creates.length, 0);
+  const saved = JSON.parse(decodeResearchReport(updates[0]));
+  assert.equal(saved.leads.length, 1);
+  assert.equal(saved.leads[0].sourceUrl, officialUrl);
+  assert.equal(saved.leads[0].evidence.status, 'unknown');
+  assert.match(saved.leads[0].reason, /deadline/);
+});
 test('a closed official record is excluded from tenders and leads', async () => {
   const { result, posts, creates, updates } = await officialRun(officialReport([officialNotice]), { status: 'complete' });
   assert.equal(result.state, 'finished');
@@ -178,12 +190,23 @@ test('a closed official record is excluded from tenders and leads', async () => 
   assert.equal(saved.leads.length, 0);
   assert.match(saved.limitations[0], /excluded/);
 });
+test('a lead with an expired official deadline is excluded even if the agent marks it unknown', async () => {
+  const report = officialReport([]);
+  report.sourcesChecked[0].outcome = 'read';
+  report.leads[0].evidence = { buyer: 'Synthetic airport buyer', procurementScope: 'Passenger training',
+    sourceQuote: 'Synthetic description.', status: 'unknown', submissionDeadline: null };
+  const { result, updates } = await officialRun(report, { endDate: '2020-01-01T12:00:00Z', version: '2' });
+  assert.equal(result.state, 'finished');
+  const saved = JSON.parse(decodeResearchReport(updates[0]));
+  assert.equal(saved.leads.length, 0);
+  assert.match(saved.limitations.join(' '), /excluded/);
+});
 
-async function advanceWith(providerBody, extraGet = () => null, { step = 1, steps = {} } = {}) {
+async function advanceWith(providerBody, extraGet = () => null, { step = 1, steps = {}, savedReport = null, version = '1' } = {}) {
   const run = { id: runId, airport_id: airportId, batchId: runId, airportName: 'Synthetic airport', iataCode: 'XXX',
-    requestedAt: new Date().toISOString(), status: 'running', responseId, step, agentVersion: '1',
+    requestedAt: new Date().toISOString(), status: 'running', responseId, step, agentVersion: version,
     verticalsJson: '["people"]', terminalIdsJson: JSON.stringify([terminalId]),
-    criteriaJson: JSON.stringify([{ id: knowledgeId }]), reportJson: '' };
+    criteriaJson: JSON.stringify([{ id: knowledgeId }]), ...(savedReport ? encodeResearchReport(JSON.stringify(savedReport)) : { reportJson: '' }) };
   const posts = [], stepCreates = [], updates = [];
   const ctx = { Tokens: { AzureAI: 'synthetic-test-token' }, getDataClient: () => ({
     TenderSearchRun: { select: () => ({ where() { return this; }, async findFirst() { return run; } }), update: async (_k, patch) => updates.push(patch) },
@@ -203,6 +226,25 @@ async function advanceWith(providerBody, extraGet = () => null, { step = 1, step
   const result = await advanceTenderSearch(ctx, runId);
   return { result, posts, stepCreates, updates };
 }
+test('a token-limited official review retains the earlier report and explains the cutoff', async () => {
+  const savedReport = { iataCode: 'XXX', summary: 'Synthetic earlier report.', coverage: 'partial',
+    sourcesChecked: [], notices: [], leads: [], limitations: ['Synthetic coverage limitation.'] };
+  const body = { agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' },
+    status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
+    previous_response_id: 'resp_000000000000000', output: [] };
+  const { result, updates, posts } = await advanceWith(body, () => null,
+    { savedReport, steps: { [`${runId}:official:1`]: { id: 'official-marker' } } });
+  assert.equal(result.state, 'finished');
+  assert.equal(posts.length, 0);
+  const saved = JSON.parse(decodeResearchReport(updates[0]));
+  assert.equal(saved.summary, savedReport.summary);
+  assert.equal(saved.coverage, 'partial');
+  assert.match(saved.limitations.at(-1), /output token limit/);
+  const truncated = { ...body, output: [{ type: 'message', content: [{ type: 'output_text', text: '{"iataCode":' }] }] };
+  const second = await advanceWith(truncated, () => null,
+    { savedReport, steps: { [`${runId}:official:1`]: { id: 'official-marker' } } });
+  assert.match(JSON.parse(decodeResearchReport(second.updates[0])).limitations.at(-1), /output token limit/);
+});
 test('a correction step receives official records for Find a Tender notices the search cited', async () => {
   const body = response(3, 'resp_000000000000000');
   body.output[3].content[0].annotations = [{ type: 'url_citation', url: officialUrl }];
@@ -231,7 +273,9 @@ test('only specific, current prospects with cited readable public evidence survi
   const parsed = parseTenderReport(JSON.stringify(report), { iataCode: 'XXX', terminalIds: [terminalId],
     verticals: ['people'], knowledgeIds: [knowledgeId], asOf: '2026-01-01T00:00:00Z' });
   const filtered = qualifyTenderLeads(parsed, new Set([url, 'https://example.org/buying-plan']), new Map(), '2026-01-01');
-  assert.deepEqual(filtered.leads, [lead]);
+  assert.equal(filtered.leads.length, 1);
+  assert.equal(filtered.leads[0].sourceUrl, lead.sourceUrl);
+  assert.match(filtered.leads[0].reason, /Deadline not verified/);
   assert.equal(filtered.sourcesChecked.length, 2);
   assert.match(filtered.limitations[0], /5 potential leads were excluded/);
   assert.equal(qualifyTenderLeads({ ...parsed, leads: [lead], sourcesChecked: [{ title: 'Blocked', url, outcome: 'blocked' }] },
@@ -247,16 +291,58 @@ test('a specific public reference survives the search flow while a generic porta
       evidence: { buyer: 'Synthetic buyer', procurementScope: 'Passenger service training',
         sourceQuote: 'Synthetic specific procurement.', status: 'unknown', submissionDeadline: null } },
     { title: 'Generic buying plan', reason: 'Check the website.', sourceUrl: portalUrl }] };
-  const body = { agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' }, status: 'completed',
+  const body = { agent_reference: { name: 'ethos-terminal-tender-researcher', version: '2' }, status: 'completed',
     output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text',
       text: JSON.stringify(report), annotations: [{ type: 'url_citation', url: publicUrl }, { type: 'url_citation', url: portalUrl }] }] }] };
-  const { result, updates } = await advanceWith(body, () => null, { step: 0 });
+  const { result, updates } = await advanceWith(body, () => null, { step: 0, version: '2' });
   assert.equal(result.state, 'finished');
   const saved = JSON.parse(decodeResearchReport(updates[0]));
   assert.equal(saved.leads.length, 1);
   assert.equal(saved.leads[0].sourceUrl, publicUrl);
+  assert.match(saved.leads[0].reason, /Deadline not verified/);
   assert.equal(saved.sourcesChecked.length, 2);
   assert.match(saved.limitations[0], /1 potential lead was excluded/);
+});
+test('version 3 keeps specific cited search-result prospects as labelled leads but still drops expired and generic ones', () => {
+  const url = 'https://example.org/bids/synthetic-rfp-123';
+  const evidence = { buyer: 'Synthetic airport buyer', procurementScope: 'Customer service training',
+    sourceQuote: 'Synthetic RFP 123 snippet.', status: 'unknown', submissionDeadline: null, sourceAccess: 'search-result' };
+  const lead = { title: 'Synthetic RFP 123', reason: 'Potential fit.', sourceUrl: url, evidence };
+  const report = { iataCode: 'XXX', summary: 'Synthetic report.', coverage: 'partial',
+    sourcesChecked: [{ title: 'Blocked page', url, outcome: 'blocked' }], notices: [], limitations: ['Synthetic block.'],
+    leads: [lead,
+      { ...lead, title: 'Expired', evidence: { ...evidence, submissionDeadline: '2025-12-01' } },
+      { ...lead, title: 'Portal home', sourceUrl: 'https://example.org/' },
+      { ...lead, title: 'Uncited', sourceUrl: 'https://example.org/bids/uncited' }] };
+  const parsed = parseTenderReport(JSON.stringify(report), { iataCode: 'XXX', terminalIds: [terminalId],
+    verticals: ['people'], knowledgeIds: [knowledgeId], asOf: '2026-01-01T00:00:00Z' });
+  const cited = new Set([url, 'https://example.org/']);
+  const v3 = qualifyTenderLeads(parsed, cited, new Map(), '2026-01-01', '3');
+  assert.deepEqual(v3.leads.map(item => item.title), ['Synthetic RFP 123']);
+  assert.match(v3.leads[0].reason, /^Seen in web-search results only/);
+  assert.match(v3.leads[0].reason, /Deadline not verified/);
+  assert.equal(qualifyTenderLeads(parsed, cited, new Map(), '2026-01-01', '2').leads.length, 0);
+});
+test('an expired notice is dropped individually instead of rejecting the whole report', () => {
+  const report = { iataCode: 'XXX', summary: 'Synthetic report.', coverage: 'searched',
+    sourcesChecked: [{ title: 'Synthetic', url: 'https://example.org/n', outcome: 'read' }], leads: [], limitations: [],
+    notices: [{ submissionDeadline: '2020-01-01' }] };
+  const expected = { iataCode: 'XXX', terminalIds: [terminalId], verticals: ['people'], knowledgeIds: [knowledgeId], asOf: '2026-01-01T00:00:00Z' };
+  assert.throws(() => parseTenderReport(JSON.stringify(report), expected));
+  const parsed = parseTenderReport(JSON.stringify(report), expected, { dropExpiredNotices: true });
+  assert.equal(parsed.notices.length, 0);
+  assert.match(parsed.limitations[0], /1 returned notice had a submission deadline already passed/);
+});
+test('version 1 retains legacy leads without the newer evidence object', async () => {
+  const url = 'https://example.org/synthetic-portal';
+  const lead = { title: 'Synthetic lead', reason: 'Needs manual review.', sourceUrl: url };
+  const report = { iataCode: 'XXX', summary: 'Synthetic report.', coverage: 'searched',
+    sourcesChecked: [{ title: 'Synthetic source', url, outcome: 'read' }], notices: [], leads: [lead], limitations: [] };
+  const body = { agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' }, status: 'completed',
+    output: [{ type: 'web_search_call' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(report) }] }] };
+  const { result, updates } = await advanceWith(body, () => null, { step: 0 });
+  assert.equal(result.state, 'finished');
+  assert.deepEqual(JSON.parse(decodeResearchReport(updates[0])).leads, [lead]);
 });
 test('official closed records cannot survive as leads even when public evidence was cited', () => {
   const lead = { title: 'Synthetic tender', reason: 'A specific notice.', sourceUrl: officialUrl,
@@ -264,9 +350,21 @@ test('official closed records cannot survive as leads even when public evidence 
       status: 'unknown', submissionDeadline: null } };
   const report = { iataCode: 'XXX', summary: 'Synthetic report.', coverage: 'searched',
     sourcesChecked: [{ title: 'Official notice', url: officialUrl, outcome: 'read' }], notices: [], leads: [lead], limitations: [] };
-  const official = { noticeId: '123456-2099', status: 'complete', publishedDate: '2026-01-01', submissionDeadline: null };
+  const official = { noticeId: '123456-2099', status: 'complete', publishedDate: '2026-01-01', submissionDeadline: null, description: '' };
   assert.equal(qualifyTenderLeads(report, new Set([officialUrl]),
     new Map([['123456-2099', { ok: true, tender: official }]]), '2026-01-02').leads.length, 0);
+});
+test('official submission deadline time is checked in its timezone, not just its date', () => {
+  const tender = parseOfficialTender('123456-2099', officialPackage('active', '2026-07-01T10:00:00+01:00'));
+  assert.equal(isClosedOfficialTender(tender, '2026-07-01T08:59:59Z'), false);
+  assert.equal(isClosedOfficialTender(tender, '2026-07-01T09:00:01Z'), true);
+});
+test('continuations retain the version saved with their search', async () => {
+  const body = { ...response(1, 'resp_000000000000000'),
+    agent_reference: { name: 'ethos-terminal-tender-researcher', version: '2' } };
+  const previous = { ...response(0), agent_reference: body.agent_reference };
+  const { posts } = await advanceWith(body, url => url.endsWith('resp_000000000000000') ? previous : null, { version: '2' });
+  assert.equal(posts[0].agent_reference.version, '2');
 });
 test('a rate-limited provider response is resent after the quota window, at most three times', async () => {
   const failed = (secondsAgo) => ({ agent_reference: { name: 'ethos-terminal-tender-researcher', version: '1' }, status: 'failed',

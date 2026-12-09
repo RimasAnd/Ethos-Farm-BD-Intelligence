@@ -78,6 +78,8 @@ export interface TenderLeadEvidence {
   sourceQuote: string;
   status: 'open' | 'upcoming' | 'unknown' | 'closed' | 'awarded';
   submissionDeadline: string | null;
+  /** How the quote was obtained; absent on older reports, which required a readable page. */
+  sourceAccess?: 'page' | 'search-result';
 }
 export interface TenderSearchReport {
   iataCode: string;
@@ -269,13 +271,22 @@ export function relevanceScore(notice: Pick<TenderNotice, 'score'>): number {
 export function parseTenderReport(raw: string, expected: {
   iataCode: string; terminalIds: readonly string[]; verticals: readonly KnowledgeVertical[];
   knowledgeIds: readonly string[]; asOf: string;
-}): TenderSearchReport {
+}, options: { dropExpiredNotices?: boolean } = {}): TenderSearchReport {
+  let expiredNotices = 0;
   if (raw.length > 60_000) throw new TenderReportError('The tender report is too large to save.');
   let parsed: unknown;
   try { parsed = JSON.parse(raw) as unknown; } catch { throw new TenderReportError('The agent did not return valid final JSON.'); }
   const value = object(parsed);
   if (value.iataCode !== expected.iataCode) throw new TenderReportError('The tender report belongs to another airport.');
-  const notices = list(value.notices, 8, item => {
+  const rawNotices = Array.isArray(value.notices) && options.dropExpiredNotices
+    ? value.notices.filter(item => {
+      const deadline = item && typeof item === 'object' ? (item as Record<string, unknown>).submissionDeadline : null;
+      const expired = typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < expected.asOf.slice(0, 10);
+      if (expired) expiredNotices++;
+      return !expired;
+    })
+    : value.notices;
+  const notices = list(rawNotices, 8, item => {
     const n = object(item);
     const score = object(n.score);
     const component = (key: string, max: number): number => {
@@ -333,11 +344,16 @@ export function parseTenderReport(raw: string, expected: {
           sourceQuote: text(evidence.sourceQuote, 800),
           status: choice(evidence.status, ['open', 'upcoming', 'unknown', 'closed', 'awarded']),
           submissionDeadline: date(evidence.submissionDeadline),
+          ...(evidence.sourceAccess === undefined ? {} : { sourceAccess: choice(evidence.sourceAccess, ['page', 'search-result'] as const) }),
         } } : {}),
       };
     }),
     limitations: list(value.limitations, 10, item => text(item, 1000)),
   };
+  if (expiredNotices) {
+    report.limitations = [...report.limitations.slice(0, 9),
+      `${expiredNotices} returned ${expiredNotices === 1 ? 'notice had' : 'notices had'} a submission deadline already passed and ${expiredNotices === 1 ? 'was' : 'were'} excluded.`];
+  }
   if ((report.coverage !== 'searched' && !report.limitations.length) ||
       (report.coverage === 'blocked' && notices.length) ||
       (report.coverage === 'searched' && !report.sourcesChecked.some(source => source.outcome !== 'blocked')) ||

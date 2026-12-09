@@ -1,14 +1,18 @@
 import {
   BookOpen,
+  Compass,
   FileSearch,
   LayoutDashboard,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plane,
   Sun,
+  X,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { useAppTheme } from '../hooks/use-theme';
 
@@ -17,6 +21,19 @@ const navGroups: { label: string; items: { page: AppPage; label: string; icon: L
   { label: 'PIPELINE', items: [{ page: 'overview', label: 'Overview', icon: LayoutDashboard }, { page: 'tenders', label: 'Tenders', icon: FileSearch }] },
   { label: 'DATABASE', items: [{ page: 'airports', label: 'Airports database', icon: Plane }, { page: 'knowledge', label: 'Company Knowledge', icon: BookOpen }] },
 ];
+
+function AppIdentity() {
+  return (
+    <div className="min-w-0">
+      <p className="m-0 truncate font-heading text-300 font-semibold leading-300">BP APP</p>
+      <p className="m-0 mt-100 truncate text-200 leading-200 opacity-70">
+        <span>v{__APP_VERSION__}</span>
+        {' · '}
+        <time dateTime={__APP_BUILT_AT__}>{__APP_BUILT_AT__.slice(0, 10)} {__APP_BUILT_AT__.slice(11, 16)} UTC</time>
+      </p>
+    </div>
+  );
+}
 
 export function AppShell({
   onNavigate,
@@ -29,16 +46,33 @@ export function AppShell({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const { isDark, toggleTheme } = useAppTheme();
+  function closeMobileNavigation() {
+    setMobileOpen(false);
+    menuButton.current?.focus();
+  }
 
   return (
     <div
       className={`app-shell${collapsed ? ' is-collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && mobileOpen) closeMobileNavigation();
+      }}
     >
-      <aside className="sidebar">
+      <aside className="sidebar" id="app-sidebar" aria-label="App sidebar">
+        <div className="sidebar-brand">
+          <div className="flex items-center gap-300">
+            <Compass aria-hidden="true" className="icon-size-500 shrink-0 text-sidebar-accent" />
+            <div className="sidebar-identity min-w-0 flex-1"><AppIdentity /></div>
+            <button type="button" className="sidebar-close ml-auto rounded-lg p-200 hover:bg-sidebar-hover" aria-label="Close navigation" onClick={closeMobileNavigation}>
+              <X aria-hidden="true" className="icon-size-300" />
+            </button>
+          </div>
+        </div>
         <nav className="primary-nav" aria-label="Primary navigation">
           {navGroups.map(group => <div className="nav-group" key={group.label}>
-            {!collapsed && <p className="nav-group-label">{group.label}</p>}
+            <p className="nav-group-label">{group.label}</p>
             {group.items.map(({ page: target, label, icon: Icon }) => <button
               aria-current={page === target ? 'page' : undefined}
               aria-label={label}
@@ -48,8 +82,8 @@ export function AppShell({
               title={collapsed ? label : undefined}
               type="button"
             >
-              <Icon aria-hidden="true" size={18} strokeWidth={1.8} />
-              {!collapsed && <span>{label}</span>}
+              <Icon aria-hidden="true" className="icon-size-300" strokeWidth={1.8} />
+              <span>{label}</span>
             </button>)}
           </div>)}
         </nav>
@@ -57,12 +91,14 @@ export function AppShell({
         <div className="sidebar-footer">
           <button
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            aria-controls="app-sidebar"
             className="collapse-button"
             onClick={() => setCollapsed((value) => !value)}
             type="button"
           >
-            <Menu aria-hidden="true" size={17} />
-            {!collapsed && <span>Collapse menu</span>}
+            {collapsed ? <PanelLeftOpen aria-hidden="true" className="icon-size-300" /> : <PanelLeftClose aria-hidden="true" className="icon-size-300" />}
+            <span>Collapse menu</span>
           </button>
         </div>
       </aside>
@@ -71,7 +107,7 @@ export function AppShell({
         <button
           aria-label="Close navigation"
           className="mobile-backdrop"
-          onClick={() => setMobileOpen(false)}
+          onClick={closeMobileNavigation}
           type="button"
         />
       )}
@@ -81,12 +117,16 @@ export function AppShell({
           <div className="topbar-leading">
             <button
               aria-label="Open navigation"
+              aria-expanded={mobileOpen}
+              aria-controls="app-sidebar"
+              ref={menuButton}
               className="mobile-menu-button"
               onClick={() => setMobileOpen(true)}
               type="button"
             >
               <Menu aria-hidden="true" size={20} />
             </button>
+            <div className="topbar-identity"><AppIdentity /></div>
           </div>
           <div className="topbar-meta">
             <button
@@ -97,9 +137,6 @@ export function AppShell({
             >
               {isDark ? <Sun aria-hidden="true" className="icon-size-200" /> : <Moon aria-hidden="true" className="icon-size-200" />}
             </button>
-            <div className="profile-avatar" aria-label="EF user">
-              EF
-            </div>
           </div>
         </header>
 

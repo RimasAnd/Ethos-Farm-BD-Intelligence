@@ -1,6 +1,7 @@
 import type { AirportRecord, TerminalRecord } from './airport-database.js';
 import type { TerminalResearchRunRecord } from './terminal-research.js';
 import type { CompanyKnowledgeEntryRecord } from './company-knowledge.js';
+import type { TenderPortalRecord } from './tender-portals.js';
 import type {
   TenderLeadRecord, TenderNoteRecord, TenderNoticeRecord, TenderSearchRunRecord, TenderSearchStepRecord, TenderTrackingRecord,
 } from './tenders.js';
@@ -17,11 +18,13 @@ export type UniversalAppSchema = {
   TenderTracking: TenderTrackingRecord;
   TenderNote: TenderNoteRecord;
   TenderLead: TenderLeadRecord;
+  TenderPortal: TenderPortalRecord;
 };
 
 export * from './terminal-research.js';
 export * from './company-knowledge.js';
 export * from './tenders.js';
+export * from './tender-portals.js';
 
 export const commercialVerticals = [
   {

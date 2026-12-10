@@ -16,6 +16,7 @@ export interface OfficialTender {
   status: string;
   stage: 'open' | 'upcoming';
   description: string;
+  lotDescriptions?: string[];
   procedure: string;
   publishedDate: string;
   submissionDeadline: string | null;
@@ -100,6 +101,7 @@ export function parseOfficialTender(noticeId: string, body: unknown): OfficialTe
     reference: str(tender.id, 160), status: str(tender.status, 40),
     stage: tags.includes('planning') && !tags.includes('tender') ? 'upcoming' : 'open',
     description: str(tender.description, 1500), procedure: str(tender.procurementMethodDetails, 200),
+    lotDescriptions: lots.map(lot => str(lot?.description, 800)).filter(Boolean).slice(0, 8),
     publishedDate, submissionDeadline: deadlineIso ? londonDate(deadlineIso) : null,
     submissionDeadlineInstant: /(?:Z|[+-]\d{2}:\d{2})$/i.test(deadlineIso) && Number.isFinite(Date.parse(deadlineIso)) ? deadlineIso : null,
     deadlineText: deadlineIso && londonDate(deadlineIso) ? londonDeadline(deadlineIso) : '',
@@ -143,10 +145,12 @@ export function isClosedOfficialTender(tender: OfficialTender, asOf: string): bo
 
 /** Official dates and identifiers always override the agent's copy for Find a Tender notices. */
 export function applyOfficialTender(notice: TenderNotice, tender: OfficialTender): TenderNotice {
+  const quoted = notice.sourceQuote.trim();
+  const officialQuote = quoted && [tender.description, ...(tender.lotDescriptions ?? [])].some(text => text.includes(quoted));
   return {
     ...notice, title: tender.title, buyer: tender.buyer, reference: tender.reference || notice.reference,
     stage: tender.stage, sourceUrl: tender.url, sourceTitle: `Find a Tender notice ${tender.noticeId}`,
-    sourceQuote: (tender.description || notice.sourceQuote).slice(0, 800),
+    sourceQuote: (officialQuote ? quoted : tender.description || tender.lotDescriptions?.[0] || notice.sourceQuote).slice(0, 800),
     publishedDate: tender.publishedDate, submissionDeadline: tender.submissionDeadline,
     deadlineText: tender.deadlineText, contractStartDate: tender.contractStartDate, contractEndDate: tender.contractEndDate,
   };
@@ -155,7 +159,7 @@ export function applyOfficialTender(notice: TenderNotice, tender: OfficialTender
 export function officialContext(tenders: OfficialTender[]): string {
   return JSON.stringify(tenders.map(t => ({
     noticeId: t.noticeId, sourceUrl: t.url, title: t.title, buyer: t.buyer, reference: t.reference, status: t.status,
-    stage: t.stage, procedure: t.procedure, description: t.description, publishedDate: t.publishedDate,
+    stage: t.stage, procedure: t.procedure, description: t.description, lotDescriptions: t.lotDescriptions, publishedDate: t.publishedDate,
     submissionDeadline: t.submissionDeadline, deadlineText: t.deadlineText, contractStartDate: t.contractStartDate,
     contractEndDate: t.contractEndDate, contractDurationDays: t.contractDurationDays,
   })));

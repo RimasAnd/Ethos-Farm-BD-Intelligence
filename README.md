@@ -49,6 +49,34 @@ company authority.
 
 ## Tenders
 
+### Tender Portals directory
+
+Tender Portals is a shared, authenticated directory with add, edit, disable,
+delete and search controls, displayed as a compact table with ten portals per
+page. Filters reset pagination; full URLs, descriptions and notes are available
+under each row's Details disclosure. Each entry stores a public HTTPS URL, description,
+worldwide/region/country coverage, optional IATA airport restrictions, languages
+and public search notes. Country coverage uses comma-separated two-letter codes.
+There are no credential fields, automatic seeds or scheduled checks.
+Do not enter credentials, personal data or confidential notes.
+
+New airport searches receive up to ten matching enabled portals, ordered by
+airport-specific, country, region and worldwide coverage. The server adds public
+search guidance to check those URLs/domains using the airport name, IATA code,
+selected terminal names and relevant service terms before wider discovery.
+For example, a Luton (`LTN`) record with country `GB` and region `europe`
+receives GB, European and worldwide sources, subject to any airport restrictions;
+US-only portals are excluded. Matching uses the saved airport database geography.
+Unreachable or budget-skipped portals must be named in report limitations, not
+claimed as checked. With no matching portals, wider public discovery continues.
+This applies when a search is submitted; already-submitted provider requests are
+not rewritten. It does not increase the existing search
+budget or changing evidence requirements. Directory entries are not findings or
+proof that a website was read; actual access gaps remain in the search report.
+Portal-level monitoring history and authenticated access are not implemented.
+Existing submitted searches are unchanged. Applying the new `TenderPortal`
+entity and publishing the updated app/functions require separate approval.
+
 The Tenders workspace combines airport search, region, country and passenger
 size filters with individual airport/terminal selection and any combination of
 the four company verticals. Confirm each paid batch explicitly (maximum five
@@ -77,6 +105,42 @@ guarantee a lead is still open.
 The separate `ethos-terminal-tender-researcher` uses the existing
 `Kimi-K3.1-Pro` deployment and public web search. This reuses the already tested
 model/tool combination; it is not a claim that model comparisons were performed.
+### Buyer-first discovery and official retrieval
+
+New searches resolve public airport aliases, legal buyers, operators and group
+procurement organisations from cited evidence before targeting individual
+notices. Group contracts are not automatically assigned to an airport or
+terminal. Queries combine verified names with approved service terms and then
+use exact titles/references to verify promising candidates. Some searches must
+be reserved for evidence retrieval; a current-year keyword is not mandatory
+because an older-published notice can still be open.
+
+For GB airports, the server also reads the public Find a Tender OCDS listing
+before submitting a new discovery request. It scans at most three pages of
+100 planning/tender releases updated in the previous 30 days, using separate
+single-stage API queries, and supplies up
+to five airport-name/scope matches, including lot descriptions. This is a
+bounded recent-record scan, **not** a buyer-filtered or comprehensive catalogue
+search. Older unchanged notices and group-only buyer names can be missed.
+Targeted web discovery remains necessary. This adds no credentials or external
+infrastructure and does not increase the 20-call AI web-search budget.
+
+HTTP, malformed-response, size and pagination failures are disclosed in the
+discovery context; there is no immediate rate-limit retry. Only the official
+Find a Tender origin/path is permitted for subsequent listing pages.
+Known notice IDs are still checked against official data before promotion.
+Successfully retrieved API records are labelled as read via the API without
+claiming that the HTML page was readable. Closed/expired records remain
+excluded. Lead rejection diagnostics distinguish missing evidence,
+closed/awarded/expired status, uncited sources and generic/unreadable sources.
+The agent is instructed to explain the candidate funnel and source access gaps;
+zero relevant notices remains a valid outcome.
+
+Regression tests include clearly synthetic discovery fixtures and archived
+public metadata for MAG notice `086423-2026`, whose 30 November 2026 deadline
+has passed. These are test cases, not seeded or live opportunity records.
+Already-submitted provider requests are unchanged.
+
 There is no portal login or guaranteed exhaustive coverage. Search terms use
 public airport names and generic service terms, not
 company notes. Each airport is limited to 20 web-search calls across bounded

@@ -2,6 +2,7 @@ import {
   BookOpen,
   Compass,
   FileSearch,
+  Globe,
   LayoutDashboard,
   Menu,
   Moon,
@@ -16,10 +17,10 @@ import { useRef, useState, type ReactNode } from 'react';
 
 import { useAppTheme } from '../hooks/use-theme';
 
-export type AppPage = 'overview' | 'airports' | 'knowledge' | 'tenders';
+export type AppPage = 'overview' | 'airports' | 'knowledge' | 'tenders' | 'portals';
 const navGroups: { label: string; items: { page: AppPage; label: string; icon: LucideIcon }[] }[] = [
   { label: 'PIPELINE', items: [{ page: 'overview', label: 'Overview', icon: LayoutDashboard }, { page: 'tenders', label: 'Tenders', icon: FileSearch }] },
-  { label: 'DATABASE', items: [{ page: 'airports', label: 'Airports database', icon: Plane }, { page: 'knowledge', label: 'Company Knowledge', icon: BookOpen }] },
+  { label: 'DATABASE', items: [{ page: 'airports', label: 'Airports database', icon: Plane }, { page: 'portals', label: 'Tender Portals', icon: Globe }, { page: 'knowledge', label: 'Company Knowledge', icon: BookOpen }] },
 ];
 
 function AppIdentity() {

@@ -5,13 +5,14 @@ import { CompanyKnowledgePage } from './pages/company-knowledge-page';
 import { OverviewPage } from './pages/overview-page';
 import { TenderPage } from './pages/tender-page';
 import { TendersPage } from './pages/tenders-page';
+import { TenderPortalsPage } from './pages/tender-portals-page';
 import { AppNavigationContext, type AppNavigation } from './lib/navigation';
 import type { TerminalSelection } from './lib/airport-database';
 
 import './app.css';
 
 const backLabels: Record<AppPage, string> = {
-  overview: 'Back to overview', airports: 'Back to terminal', knowledge: 'Back to Company Knowledge', tenders: 'Back to tenders',
+  overview: 'Back to overview', airports: 'Back to terminal', knowledge: 'Back to Company Knowledge', tenders: 'Back to tenders', portals: 'Back to Tender Portals',
 };
 
 function App() {
@@ -35,6 +36,7 @@ function App() {
           : page === 'overview' ? <OverviewPage onSearch={() => go('tenders')} />
           : page === 'knowledge' ? <CompanyKnowledgePage />
           : page === 'tenders' ? <TendersPage />
+          : page === 'portals' ? <TenderPortalsPage />
           : <AirportDatabasePage onSelect={setSelected} selected={selected} />}
       </AppShell>
     </AppNavigationContext.Provider>
